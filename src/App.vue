@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 
-import TabBar from '@/components/TabBar.vue'
-import { useAppStore } from '@/stores/app'
+import { useBootstrapStore } from '@/stores/useBootstrap'
+import TabBar from '@/ui/layout/TabBar.vue'
 
-const appStore = useAppStore()
+const bootstrapStore = useBootstrapStore()
 
 onMounted(() => {
-  appStore.markReady()
+  bootstrapStore.markReady()
 })
 </script>
 

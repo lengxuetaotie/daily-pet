@@ -1,17 +1,17 @@
 {
-  "name": "daily-habit",
+  "name": "pet-habit",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "每日打卡习惯养成 App（Vue3 + Vant4 + Capacitor 7）",
+  "description": "手机端本地打卡养成 App（Vue3 + Vant4 + Capacitor 7）",
   "engines": {
     "node": ">=20.19"
   },
   "packageManager": "pnpm@10.12.4",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host",
     "build": "vue-tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "preview": "vite preview --host",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -19,7 +19,9 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "cap:sync": "pnpm build && cap sync"
+    "cap:sync": "pnpm build && cap sync",
+    "cap:ios": "pnpm cap:sync && cap open ios",
+    "cap:android": "pnpm cap:sync && cap open android"
   },
   "dependencies": {
     "@capacitor/core": "^7.4.4",
@@ -40,14 +42,17 @@
     "fake-indexeddb": "^6.2.4",
     "globals": "^16.5.0",
     "prettier": "^3.6.2",
+    "sass": "^1.109.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
+    "unplugin-vue-components": "^32.1.0",
     "vite": "^7.2.2",
     "vitest": "^3.2.4",
     "vue-tsc": "^3.1.4"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
+      "@parcel/watcher",
       "esbuild"
     ]
   }

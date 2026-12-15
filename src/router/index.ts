@@ -1,37 +1,39 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 
-const APP_TITLE = '每日打卡'
+import { ROUTE_PATHS } from '@/constants/tabs'
+
+const APP_TITLE = '宠物打卡'
 
 const router = createRouter({
   // Capacitor 以本地文件方式加载页面，hash 模式无需原生层额外配置
   history: createWebHashHistory(),
   routes: [
-    { path: '/', redirect: '/today' },
+    { path: '/', redirect: ROUTE_PATHS.home },
     {
-      path: '/today',
-      name: 'today',
-      component: () => import('@/views/TodayView.vue'),
+      path: ROUTE_PATHS.home,
+      name: 'home',
+      component: () => import('@/ui/views/home/HomeView.vue'),
       meta: { title: '今日' },
     },
     {
-      path: '/habit',
-      name: 'habit',
-      component: () => import('@/views/HabitView.vue'),
+      path: ROUTE_PATHS.pet,
+      name: 'pet',
+      component: () => import('@/ui/views/pet/PetView.vue'),
       meta: { title: '养成' },
     },
     {
-      path: '/stats',
+      path: ROUTE_PATHS.stats,
       name: 'stats',
-      component: () => import('@/views/StatsView.vue'),
+      component: () => import('@/ui/views/stats/StatsView.vue'),
       meta: { title: '数据' },
     },
     {
-      path: '/profile',
-      name: 'profile',
-      component: () => import('@/views/ProfileView.vue'),
+      path: ROUTE_PATHS.settings,
+      name: 'settings',
+      component: () => import('@/ui/views/settings/SettingsView.vue'),
       meta: { title: '我的' },
     },
-    { path: '/:pathMatch(.*)*', redirect: '/today' },
+    { path: '/:pathMatch(.*)*', redirect: ROUTE_PATHS.home },
   ],
   scrollBehavior: () => ({ top: 0 }),
 })

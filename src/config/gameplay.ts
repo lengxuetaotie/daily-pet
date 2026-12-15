@@ -1,5 +1,4 @@
-import { FEEDING_DAILY_LIMIT } from '@/domain/constants/economy'
-import type { FeedingConfig } from '@/domain/rules/feeding'
+import { ECONOMY, type FeedingConfig } from '@/domain/economy'
 
 export interface GameplayConfig {
   feeding: FeedingConfig
@@ -12,7 +11,7 @@ export interface GameplayConfig {
  */
 export const gameplayConfig: GameplayConfig = {
   feeding: {
-    dailyLimit: FEEDING_DAILY_LIMIT,
+    dailyLimit: ECONOMY.feedDailyLimit,
     foodCost: null,
   },
 }

@@ -7,9 +7,12 @@ import type { CapacitorConfig } from '@capacitor/cli'
  *   pnpm add @capacitor/ios && pnpm exec cap add ios
  */
 const config: CapacitorConfig = {
-  appId: 'com.lengxuetaotie.dailyhabit',
-  appName: '每日打卡',
+  appId: 'com.lengxuetaotie.petcheckin',
+  appName: '宠物打卡',
   webDir: 'dist',
+  server: {
+    androidScheme: 'https',
+  },
   android: {
     allowMixedContent: false,
   },
