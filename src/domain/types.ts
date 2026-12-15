@@ -152,6 +152,14 @@ export type AppEvent =
       mood: Mood
       createdAt: ISODateTime
     }
+  | {
+      id: string
+      kind: 'onboardingComplete'
+      date: LocalDate
+      /** 中途跳过也写这条事件，保证不会每次启动都弹引导 */
+      skipped?: boolean
+      createdAt: ISODateTime
+    }
 
 export interface Settings {
   reminderEnabled: boolean

@@ -504,4 +504,36 @@ describe('prepareImport', () => {
     expect(result.plan.preview.schemaVersion).toBe(1)
     expect(result.plan.preview.intimacy).toBe(30)
   })
+
+  it('接受引导完成事件，拒绝非布尔 skipped', async () => {
+    const accepted = await makeRaw(
+      makeData([
+        {
+          id: 'o1',
+          kind: 'onboardingComplete',
+          date: '2026-12-15',
+          skipped: false,
+          createdAt: '2026-12-15T08:00:00+08:00',
+        },
+      ]),
+    )
+    expect((await prepareImport(accepted, '2026-12-15')).ok).toBe(true)
+
+    const invalid = await makeRaw(
+      makeData([
+        {
+          id: 'o2',
+          kind: 'onboardingComplete',
+          date: '2026-12-15',
+          skipped: 'yes',
+          createdAt: '2026-12-15T08:00:00+08:00',
+        } as unknown as AppEvent,
+      ]),
+    )
+    const result = await prepareImport(invalid, '2026-12-15')
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.errors.some((error) => error.includes('skipped'))).toBe(true)
+    }
+  })
 })

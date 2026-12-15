@@ -34,6 +34,12 @@ const router = createRouter({
       meta: { title: '图鉴', hideTabBar: true },
     },
     {
+      path: ROUTE_PATHS.onboarding,
+      name: 'onboarding',
+      component: () => import('@/ui/views/onboarding/OnboardingView.vue'),
+      meta: { title: '开始使用', hideTabBar: true },
+    },
+    {
       path: ROUTE_PATHS.stats,
       name: 'stats',
       component: () => import('@/ui/views/stats/StatsView.vue'),

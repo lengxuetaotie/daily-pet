@@ -1,6 +1,6 @@
 # 宠物打卡（pet-habit）
 
-手机端本地优先的打卡养成 App。当前为 **M1 核心循环 + 商城与喂养 + 本地通知提醒 + 习惯类型扩展**：习惯创建与管理（每日一次 / 每日计数 / 每周目标）、每日打卡结算、宠物成长与外观、统计月历、每日本地通知、JSON 导出导入、食物兑换与喂养、装饰兑换全部可用，数据只存在本机。
+手机端本地优先的打卡养成 App。当前为 **M1 核心循环 + 商城与喂养 + 本地通知提醒 + 习惯类型扩展 + 首次引导**：新用户五步引导、习惯创建与管理（每日一次 / 每日计数 / 每周目标）、每日打卡结算、宠物成长与外观、统计月历、每日本地通知、JSON 导出导入、食物兑换与喂养、装饰兑换全部可用，数据只存在本机。
 
 架构依据：[docs/技术架构方案.md](docs/技术架构方案.md)。
 
@@ -16,6 +16,7 @@
 
 | 页面 | 能力                                                                                                              |
 | ---- | ----------------------------------------------------------------------------------------------------------------- |
+| 引导 | 首次启动五步走：欢迎 → 给宠物起名 → 选模板或自定义第一个习惯 → 设置提醒（可跳过）→ 完成页（说明已赠送 2 份干粮、怎么喂养、商城在哪） |
 | 今日 | 创建/编辑习惯（上限 3）、每日一次 / 每日计数 / 每周目标三种类型、逐个打卡与进度展示、每日结算与可解释得分明细、库存有粮时原地喂完、库存为空时的单次补货提示、漏卡提示条补签 |
 | 养成 | 四阶段可见形态（SVG 占位可替换）、双门槛进度、3/10/30/100 天节点、已佩戴装饰、图鉴与商城入口        |
 | 图鉴 | 四阶段形态（已解锁/未解锁）、装饰收集与佩戴切换、进化与里程碑赠送的特别料理                            |
@@ -45,6 +46,15 @@
 - **不改成长规则**：阶段（3/10/30/100 天 + 亲密度）与喂养、补签、装饰逻辑完全没有改动，`habitProgress` 不进累计天数与连续天数。
 - 类型与目标存在 `Habit.type` / `Habit.target`，规则常量在 `src/domain/habits.ts`（`HABIT_TARGET_RANGE` / `DEFAULT_HABIT_TARGET`），进度判定在 `src/domain/habitProgress.ts`。
 
+## 首次引导（V1.4）
+
+- **入口**：启动后若事件表里没有 `onboardingComplete`、且没有任何使用痕迹（没建过习惯、也没有打卡 / 计数进度 / 补签），`App.vue` 自动把路由替换到 `/onboarding`（全屏、隐藏底部 Tab）；已完成用户与升级上来的老用户保持原路由，直接进今日页。手动访问 `/onboarding` 的已完成用户会被送回今日页。
+- **五步流程**：欢迎 → 给宠物起名（1-8 字，`updatePetName` 落库）→ 创建第一个习惯（4 个模板：喝水 8 次/天、早睡、读书、运动 3 次/周；也可打开现有习惯编辑器自定义）→ 设置提醒时间（可「暂时跳过」）→ 完成页。
+- **完成页**：明确「已赠送 2 份基础干粮」，并说明今日页「喂养」卡片怎么用、商城在养成页 →「商城」；提供「去今日页」「先去商城看看」两个出口。
+- **上一步 / 跳过**：每一步都能返回上一步；顶部「跳过引导」立即写入完成事件，之后启动不再出现。重开中途退出也会从欢迎页重新走，但已创建的习惯与名字已经落库。
+- **状态存储**：只写一条 `onboardingComplete` 事件（`skipped` 记录是正常完成还是中途跳过），投影新增 `onboardingCompleted` 与 `onboardingRequired`。不改设置表、不发积分、不发粮（2 份干粮仍由原有的 `ensureOnboardingGrant` 发放）。
+- **模板配置**：`src/config/onboarding.ts`，可直接增删常见习惯；引导视图在 `src/ui/views/onboarding/OnboardingView.vue`。
+
 ## 目录结构
 
 ```text
@@ -62,6 +72,7 @@
 │   │   ├── economy.ts           # ECONOMY 常量、得分明细与打卡积分
 │   │   ├── checkin.ts           # 打卡结算（增量补齐，不重复发分）
 │   │   ├── habitProgress.ts     # 习惯今日进度与周目标达标判定（只判完成，不发分）
+│   │   ├── onboarding.ts        # 首次引导步骤与完成判定
 │   │   ├── habits.ts            # 习惯上限、类型 / 目标常量与归一化
 │   │   ├── inventory.ts         # 库存批次先进先出投影
 │   │   ├── makeup.ts            # 补签结算、漏卡日期、补签卡发放规则
@@ -93,8 +104,9 @@
 │   │   ├── composables          # useToday / useFeedback
 │   │   ├── components           # PetAvatar / PetStageArt / MakeupPopup / MonthHeatmap ...
 │   │   ├── layout/TabBar.vue
-│   │   └── views/{home,pet,shop,codex,stats,settings}/
+│   │   ├── views/{home,pet,shop,codex,stats,settings,onboarding}/
 │   ├── config
+│   │   ├── onboarding.ts        # 首次引导的习惯模板
 │   │   ├── commerce.ts          # 食物 / 装饰定价、星星奖励、库存上限
 │   │   └── makeup.ts            # 补签卡获取、积分补签价格、每月上限
 │   └── styles/index.scss
@@ -164,8 +176,8 @@ pnpm preview
 ## 数据与备份
 
 - 唯一事实来源是 `events` 事件表（append-only），亲密度、余额、阶段、连续天数、库存、装饰与补签卡均实时投影计算，重开应用结果一致。
-- 事件类型：`checkin` / `habitProgress` / `feed` / `foodPurchase` / `foodGrant` / `decorationPurchase` / `decorationEquip` / `makeup` / `makeupCardGrant` / `star` / `appearanceSeen`；导入校验会检查食物 id、每日限购、库存上限、装饰 id 与佩戴归属、补签月度上限与补签卡余额，以及习惯类型 / 目标范围与进度事件结构。
-- 导出格式 `schemaVersion` 为 2：习惯新增可选的 `type` / `target`，事件新增 `habitProgress`。v1 旧备份原样兼容（旧习惯按每日一次回放），新备份在旧版本 App 上会被版本号直接拒绝，避免静默丢字段。
+- 事件类型：`checkin` / `habitProgress` / `feed` / `foodPurchase` / `foodGrant` / `decorationPurchase` / `decorationEquip` / `makeup` / `makeupCardGrant` / `star` / `appearanceSeen` / `onboardingComplete`；导入校验会检查食物 id、每日限购、库存上限、装饰 id 与佩戴归属、补签月度上限与补签卡余额，以及习惯类型 / 目标范围、进度事件结构与引导事件字段。
+- 导出格式 `schemaVersion` 为 3：v2 新增习惯 `type` / `target` 与 `habitProgress`，v3 新增 `onboardingComplete`。v1 / v2 旧备份原样兼容（旧习惯按每日一次回放、旧数据视为未完成引导），新备份在旧版本 App 上会被版本号直接拒绝，避免静默丢字段。
 - 导出只包含原始事实 + `checksum` + `schemaVersion`；导入前做结构校验、校验和校验、影响预览，用户确认后在事务内覆盖并自动备份（最多保留 3 份）。
 - 提醒只保存 `reminderEnabled` / `reminderTime` 两个配置项；通知排期是派生行为，不进事件表，因此不影响任何经济与成长数值。
 

@@ -685,6 +685,21 @@ export const useAppStore = defineStore('app', () => {
     return true
   }
 
+  /** 记录首次引导完成（或中途跳过）；幂等，重复调用不会重复写事件 */
+  async function completeOnboarding(options: { skipped?: boolean } = {}): Promise<boolean> {
+    if (projection.value.onboardingCompleted) return true
+    refreshToday()
+
+    await appendEvent({
+      id: createId(),
+      kind: 'onboardingComplete',
+      date: today.value,
+      skipped: options.skipped === true,
+      createdAt: nextCreatedAt(),
+    })
+    return true
+  }
+
   async function exportSnapshot(): Promise<ExportResult | null> {
     if (!pet.value) return null
 
@@ -766,6 +781,7 @@ export const useAppStore = defineStore('app', () => {
     makeup,
     updatePetName,
     updateSettings,
+    completeOnboarding,
     exportSnapshot,
     prepareImportText,
     applyImport,

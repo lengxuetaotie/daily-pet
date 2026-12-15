@@ -36,6 +36,7 @@ const KNOWN_EVENT_KINDS = new Set([
   'makeupCardGrant',
   'decorationEquip',
   'habitProgress',
+  'onboardingComplete',
 ])
 const MOODS = new Set<Mood>(['happy', 'normal', 'down', 'sad'])
 const GRANT_SOURCES = new Set(['onboarding', 'milestone', 'evolution'])
@@ -340,6 +341,12 @@ function validateEvents(value: unknown, habitIds: Set<string>, errors: string[])
         // 只记录单次 +1 的增量；上限防止异常文件写入夸张数值
         if (!isPositiveInt(event.delta) || event.delta > HABIT_TARGET_RANGE.count.max) {
           errors.push(`events[${index}].delta 非法`)
+        }
+        break
+      }
+      case 'onboardingComplete': {
+        if (event.skipped !== undefined && typeof event.skipped !== 'boolean') {
+          errors.push(`events[${index}].skipped 非法`)
         }
         break
       }

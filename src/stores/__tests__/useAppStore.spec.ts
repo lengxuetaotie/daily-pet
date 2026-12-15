@@ -583,4 +583,42 @@ describe('useAppStore', () => {
       }),
     ).toEqual({ ok: false, reason: 'invalid_target' })
   })
+
+  it('首次引导完成状态写入事件表，幂等且重开保持', async () => {
+    clockAt(15)
+    const store = freshStore()
+    await store.init()
+
+    expect(store.projection.onboardingCompleted).toBe(false)
+    expect(await store.completeOnboarding()).toBe(true)
+    expect(store.projection.onboardingCompleted).toBe(true)
+
+    const events = store.events.filter((event) => event.kind === 'onboardingComplete')
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ kind: 'onboardingComplete', skipped: false })
+
+    // 重复调用不会重复写事件，也不会重复发粮或改数值
+    await store.completeOnboarding({ skipped: true })
+    expect(store.events.filter((event) => event.kind === 'onboardingComplete')).toHaveLength(1)
+    expect(store.projection.inventoryQuantities).toEqual({ basic: 2 })
+    expect(store.projection.todayPoints).toBe(0)
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.projection.onboardingCompleted).toBe(true)
+  })
+
+  it('中途跳过引导同样记录完成状态并标记 skipped', async () => {
+    clockAt(15)
+    const store = freshStore()
+    await store.init()
+
+    await store.completeOnboarding({ skipped: true })
+    const event = store.events.find((item) => item.kind === 'onboardingComplete')
+    expect(event).toMatchObject({ skipped: true })
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.projection.onboardingCompleted).toBe(true)
+  })
 })

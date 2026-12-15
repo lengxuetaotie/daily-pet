@@ -13,6 +13,8 @@ export const useBootstrapStore = defineStore('bootstrap', () => {
   const ready = computed(() => app.ready)
   const loading = computed(() => app.loading)
   const error = computed(() => app.error)
+  /** 供启动阶段判断是否需要进入首次引导 */
+  const projection = computed(() => app.projection)
 
   async function init(): Promise<void> {
     await app.init()
@@ -26,5 +28,5 @@ export const useBootstrapStore = defineStore('bootstrap', () => {
     return app.syncReminder()
   }
 
-  return { ready, loading, error, init, refreshToday, syncReminder }
+  return { ready, loading, error, projection, init, refreshToday, syncReminder }
 })

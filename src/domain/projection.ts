@@ -3,6 +3,7 @@ import { monthKeyOf } from './calendar'
 import { buildScoreBreakdown, ECONOMY, type ScoreBreakdown } from './economy'
 import { computeHabitDayState, type HabitDayProgress } from './habitProgress'
 import { listActiveHabits } from './habits'
+import { hasCompletedOnboarding, shouldShowOnboarding } from './onboarding'
 import { projectInventory, type InventoryBatch } from './inventory'
 import { countMakeupCards } from './makeup'
 import {
@@ -39,6 +40,10 @@ export interface AppProjection {
   todayRequiredHabitIds: string[]
   /** 各启用习惯的今日进度（days / count / weekly） */
   habitProgressById: Record<string, HabitDayProgress>
+  /** 是否已完成（或中途跳过）首次引导 */
+  onboardingCompleted: boolean
+  /** 启动时是否需要进入首次引导（无完成记录且没有任何使用痕迹） */
+  onboardingRequired: boolean
   todayPoints: number
   intimacy: number
   balance: number
@@ -172,6 +177,9 @@ export function projectAppState(input: ProjectionInput): AppProjection {
       case 'habitProgress':
         // 只推进计数型习惯的今日进度：不发分、不加亲密度、不算打卡天数
         break
+      case 'onboardingComplete':
+        // 首次引导完成标记：只影响是否再弹引导
+        break
     }
   }
 
@@ -225,6 +233,8 @@ export function projectAppState(input: ProjectionInput): AppProjection {
     todayCompletedHabitIds,
     todayRequiredHabitIds,
     habitProgressById: todayHabitState.byId,
+    onboardingCompleted: hasCompletedOnboarding(events),
+    onboardingRequired: shouldShowOnboarding({ events, habits }),
     todayPoints,
     intimacy,
     balance,

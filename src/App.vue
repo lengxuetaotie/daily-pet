@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { ROUTE_PATHS } from '@/constants/tabs'
 import { onReminderTap } from '@/platform'
 import { useBootstrapStore } from '@/stores/useBootstrap'
 import AppFeedback from '@/ui/components/AppFeedback.vue'
@@ -12,6 +13,17 @@ const bootstrap = useBootstrapStore()
 const router = useRouter()
 
 let disposeTap: (() => void) | null = null
+
+/** 真正的新用户（无完成记录且无使用痕迹）强制进入引导；老用户保持原路由 */
+watch(
+  () => [bootstrap.ready, bootstrap.projection.onboardingRequired] as const,
+  ([ready, required]) => {
+    if (!ready) return
+    if (required && router.currentRoute.value.path !== ROUTE_PATHS.onboarding) {
+      void router.replace(ROUTE_PATHS.onboarding)
+    }
+  },
+)
 
 function handleVisibilityChange() {
   if (document.visibilityState === 'visible') {
