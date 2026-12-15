@@ -10,6 +10,8 @@ permissions:
 env:
   NODE_VERSION: '22'
   PNPM_VERSION: '10.12.4'
+  ANDROID_PLATFORM: 'android-35'
+  ANDROID_BUILD_TOOLS: '35.0.0'
 
 jobs:
   build:
@@ -33,31 +35,29 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: |
+          pnpm install --frozen-lockfile --prefer-offline || {
+            echo "::error::pnpm install 失败：pnpm-lock.yaml 与 package.json 可能不一致。请在本地执行 pnpm install，并同时提交 package.json 与 pnpm-lock.yaml。"
+            exit 1
+          }
 
-      - name: Install Capacitor Android platform
-        run: pnpm add -D @capacitor/android@^7.4.4
+      - name: Verify Capacitor Android dependency
+        run: |
+          node -e "
+            const pkg = require('./package.json')
+            const version =
+              (pkg.dependencies || {})['@capacitor/android'] ||
+              (pkg.devDependencies || {})['@capacitor/android']
+            if (!version) {
+              console.error('::error::package.json 缺少 @capacitor/android，无法执行 cap add android')
+              process.exit(1)
+            }
+            console.log('@capacitor/android', version)
+          "
+          pnpm exec cap --version
 
       - name: Build web assets
         run: pnpm build
-
-      - name: Add Android project
-        run: |
-          if [ ! -d android ]; then
-            pnpm exec cap add android
-          fi
-          pnpm exec cap sync android
-
-      - name: Apply launcher icons
-        run: |
-          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            dir="android/app/src/main/res/mipmap-$density"
-            mkdir -p "$dir"
-            cp public/icons/pwa-512x512.png "$dir/ic_launcher_foreground.png"
-            cp public/icons/pwa-192x192.png "$dir/ic_launcher.png"
-            cp public/icons/pwa-192x192.png "$dir/ic_launcher_round.png"
-          done
-          sed -i 's/#FFFFFF/#F0FBF5/' android/app/src/main/res/values/ic_launcher_background.xml
 
       - name: Setup JDK 21
         uses: actions/setup-java@v4
@@ -66,22 +66,77 @@ jobs:
           java-version: '21'
 
       - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;${{ env.ANDROID_PLATFORM }} build-tools;${{ env.ANDROID_BUILD_TOOLS }}'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Verify Android SDK packages
         run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(command -v sdkmanager)"
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT}"
+          sdkmanager --list_installed | grep -E "platform-tools|platforms;${ANDROID_PLATFORM}|build-tools;${ANDROID_BUILD_TOOLS}"
+
+      - name: Add Android project
+        run: |
+          set -x
+          if [ ! -d android ]; then
+            pnpm exec cap add android 2>&1
+          else
+            echo "android/ 已存在，跳过 cap add"
           fi
-          yes | "$SDKMANAGER" --licenses > /dev/null
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          pnpm exec cap sync android 2>&1
+
+      - name: Verify Android project and configure SDK path
+        run: |
+          if [ ! -d android ]; then
+            echo "::error::android/ 不存在，cap add android 失败"
+            exit 1
+          fi
+          if [ ! -f android/gradlew ]; then
+            echo "::error::缺少 android/gradlew，Capacitor Android 模板不完整"
+            exit 1
+          fi
+          chmod +x android/gradlew
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > android/local.properties
+          cat android/local.properties
+
+      - name: Apply launcher icons
+        run: |
+          res="android/app/src/main/res"
+          if [ ! -d "$res" ]; then
+            echo "::warning::未找到 $res，跳过图标替换"
+            exit 0
+          fi
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            dir="$res/mipmap-$density"
+            mkdir -p "$dir"
+            if [ -f public/icons/pwa-512x512.png ]; then
+              cp public/icons/pwa-512x512.png "$dir/ic_launcher_foreground.png" || echo "::warning::写入 $dir/ic_launcher_foreground.png 失败"
+            else
+              echo "::warning::缺少 public/icons/pwa-512x512.png，保留默认前台图标"
+            fi
+            if [ -f public/icons/pwa-192x192.png ]; then
+              cp public/icons/pwa-192x192.png "$dir/ic_launcher.png" || echo "::warning::写入 $dir/ic_launcher.png 失败"
+              cp public/icons/pwa-192x192.png "$dir/ic_launcher_round.png" || echo "::warning::写入 $dir/ic_launcher_round.png 失败"
+            else
+              echo "::warning::缺少 public/icons/pwa-192x192.png，保留默认桌面图标"
+            fi
+          done
+          bg="$res/values/ic_launcher_background.xml"
+          if [ -f "$bg" ]; then
+            sed -i 's/#FFFFFF/#F0FBF5/' "$bg" || echo "::warning::修改启动图标背景色失败"
+          else
+            echo "::warning::缺少 $bg，跳过背景色替换"
+          fi
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build debug APK
         working-directory: android
-        run: |
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew assembleDebug --no-daemon --console=plain
+        run: ./gradlew assembleDebug --no-daemon --stacktrace --console=plain
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
