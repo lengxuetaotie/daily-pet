@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest'
+
+import { prepareImport } from '@/data/transfer/importPlan'
+import {
+  buildEnvelope,
+  canonicalStringify,
+  computeChecksum,
+  detectChecksumAlgorithm,
+  snapshotFileName,
+  type SnapshotData,
+} from '@/data/transfer/serialize'
+import type { AppEvent, Habit, Settings } from '@/domain/types'
+
+const settings: Settings = {
+  reminderEnabled: true,
+  reminderTime: '21:30',
+  petName: '团子',
+  theme: 'system',
+  schemaVersion: 1,
+}
+
+const habits: Habit[] = [
+  {
+    id: 'habit-1',
+    name: '早睡',
+    icon: 'clock-o',
+    color: '#07c160',
+    order: 0,
+    createdAt: '2026-12-01T08:00:00+08:00',
+    archivedAt: null,
+  },
+]
+
+function checkin(id: string, date: string): AppEvent {
+  return {
+    id,
+    kind: 'checkin',
+    date,
+    habitId: 'habit-1',
+    intimacy: 15,
+    balance: 15,
+    createdAt: `${date}T09:00:00+08:00`,
+    source: 'manual',
+  }
+}
+
+function makeData(
+  events: AppEvent[] = [checkin('e1', '2026-12-14'), checkin('e2', '2026-12-15')],
+): SnapshotData {
+  return {
+    pet: { id: 'pet-1', name: '团子', createdAt: '2026-12-01T08:00:00+08:00' },
+    habits,
+    events,
+    settings,
+    meta: { maxStageReached: 0 },
+  }
+}
+
+async function makeRaw(data: SnapshotData = makeData()): Promise<string> {
+  const envelope = await buildEnvelope({
+    ...data,
+    deviceId: 'device-1',
+    exportedAt: '2026-12-15T10:00:00+08:00',
+  })
+  return JSON.stringify(envelope)
+}
+
+describe('导出文件', () => {
+  it('规范化 JSON 与校验和对键顺序稳定', async () => {
+    expect(canonicalStringify({ b: 1, a: { d: 2, c: 3 } })).toBe('{"a":{"c":3,"d":2},"b":1}')
+    expect(await computeChecksum({ a: 1, b: 2 })).toBe(await computeChecksum({ b: 2, a: 1 }))
+    expect(await computeChecksum({ a: 1 })).toMatch(/^sha256:[0-9a-f]{64}$/)
+  })
+
+  it('无 crypto.subtle 时降级 FNV 校验和，导入端按前缀自校验', async () => {
+    const checksum = await computeChecksum({ a: 1 }, 'fnv1a')
+    expect(checksum).toMatch(/^fnv1a:[0-9a-f]{16}$/)
+    expect(detectChecksumAlgorithm(checksum)).toBe('fnv1a')
+    expect(await computeChecksum({ a: 1 }, detectChecksumAlgorithm(checksum))).toBe(checksum)
+
+    const envelope = JSON.parse(await makeRaw())
+    envelope.checksum = await computeChecksum(envelope.data, 'fnv1a')
+
+    const result = await prepareImport(JSON.stringify(envelope), '2026-12-15')
+    expect(result.ok).toBe(true)
+  })
+
+  it('文件名包含本地日期与时间', () => {
+    expect(snapshotFileName('2026-12-15T10:10:00+08:00')).toMatch(
+      /^pet-checkin-20261215-\d{4}\.json$/,
+    )
+  })
+})
+
+describe('prepareImport', () => {
+  it('合法文件生成可确认的导入计划与预览', async () => {
+    const result = await prepareImport(await makeRaw(), '2026-12-15')
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.plan.preview).toMatchObject({
+      petName: '团子',
+      habitCount: 1,
+      eventCount: 2,
+      checkinDays: 2,
+      intimacy: 30,
+      schemaVersion: 1,
+    })
+    expect(result.plan.warnings).toEqual([])
+  })
+
+  it('拒绝非法 JSON', async () => {
+    const result = await prepareImport('not-json', '2026-12-15')
+
+    expect(result).toEqual({ ok: false, errors: ['文件不是合法的 JSON'] })
+  })
+
+  it('拒绝被篡改的数据（校验和不匹配）', async () => {
+    const envelope = JSON.parse(await makeRaw())
+    envelope.data.events[0].intimacy = 999
+
+    const result = await prepareImport(JSON.stringify(envelope), '2026-12-15')
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors).toContain('校验和不匹配，文件可能被修改或损坏')
+  })
+
+  it('拒绝引用不存在习惯的事件', async () => {
+    const raw = await makeRaw(
+      makeData([{ ...checkin('e1', '2026-12-15'), habitId: 'missing' } as AppEvent]),
+    )
+
+    const result = await prepareImport(raw, '2026-12-15')
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors.some((error) => error.includes('不存在的习惯'))).toBe(true)
+  })
+
+  it('未知事件类型被忽略并给出提示', async () => {
+    const unknown = {
+      ...checkin('e3', '2026-12-15'),
+      id: 'e3',
+      kind: 'futureKind',
+    } as unknown as AppEvent
+    const raw = await makeRaw(makeData([checkin('e1', '2026-12-15'), unknown]))
+
+    const result = await prepareImport(raw, '2026-12-15')
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.plan.data.events).toHaveLength(1)
+    expect(result.plan.warnings[0]).toContain('未知类型事件')
+  })
+
+  it('拒绝启用习惯超过 3 个的文件', async () => {
+    const tooMany: Habit[] = [0, 1, 2, 3].map((order) => ({
+      ...habits[0]!,
+      id: `habit-${order}`,
+      order,
+    }))
+    const raw = await makeRaw({ ...makeData([]), habits: tooMany, events: [] })
+
+    const result = await prepareImport(raw, '2026-12-15')
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors.some((error) => error.includes('上限 3 个'))).toBe(true)
+  })
+})

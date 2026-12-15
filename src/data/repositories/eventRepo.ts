@@ -5,6 +5,7 @@ import { db, type AppDatabase } from '../db'
 export interface EventRepository {
   /** 唯一写入口：事件 append-only，主键冲突会直接失败 */
   append(event: AppEvent): Promise<AppEvent>
+  listAll(): Promise<AppEvent[]>
   listByDate(date: LocalDate): Promise<AppEvent[]>
   listByKindAndDate(kind: AppEvent['kind'], date: LocalDate): Promise<AppEvent[]>
   findByHabitAndDate(habitId: string, date: LocalDate): Promise<AppEvent[]>
@@ -18,6 +19,11 @@ export function createEventRepository(database: AppDatabase): EventRepository {
     async append(event) {
       await database.events.add(event)
       return event
+    },
+
+    async listAll() {
+      const events = await database.events.toArray()
+      return events.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     },
 
     async listByDate(date) {

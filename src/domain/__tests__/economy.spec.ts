@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ECONOMY, calcDailyCheckinPoints } from '@/domain/economy'
+import { ECONOMY, buildScoreBreakdown, calcDailyCheckinPoints } from '@/domain/economy'
 
 describe('calcDailyCheckinPoints', () => {
   it('当日未完成任何习惯时返回 0', () => {
@@ -22,6 +22,26 @@ describe('calcDailyCheckinPoints', () => {
 
     expect(points).toBe(35)
     expect(points).toBeLessThanOrEqual(ECONOMY.checkinDailyCap)
+  })
+
+  it('明细逐项标记加成是否生效', () => {
+    const breakdown = buildScoreBreakdown(3, 3, 7)
+
+    expect(breakdown.total).toBe(35)
+    expect(breakdown.rawTotal).toBe(35)
+    expect(breakdown.capApplied).toBe(false)
+    expect(breakdown.items).toEqual([
+      { key: 'base', points: 15, applied: true },
+      { key: 'allHabits', points: 10, applied: true },
+      { key: 'streak7', points: 10, applied: true },
+    ])
+  })
+
+  it('无打卡时所有加成都不生效', () => {
+    const breakdown = buildScoreBreakdown(0, 3, 30)
+
+    expect(breakdown.total).toBe(0)
+    expect(breakdown.items.every((item) => !item.applied)).toBe(true)
   })
 
   it('经济常量与定稿值一致', () => {

@@ -128,3 +128,31 @@ body {
   max-width: var(--app-max-width);
   margin-inline: auto;
 }
+
+/* 弹层与桌面端居中保持一致，避免 iPad / 桌面上被拉满屏 */
+.van-popup--bottom {
+  right: 0;
+  left: 0;
+  width: 100%;
+  max-width: var(--app-max-width);
+  margin-inline: auto;
+}
+
+.van-dialog {
+  max-width: calc(var(--app-max-width) - 48px);
+}
+
+.app-loading {
+  display: flex;
+  min-height: 70vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: calc(16px + env(safe-area-inset-top)) 20px;
+}
+
+/* 移动端触摸反馈更轻，避免双击缩放 */
+button {
+  touch-action: manipulation;
+}

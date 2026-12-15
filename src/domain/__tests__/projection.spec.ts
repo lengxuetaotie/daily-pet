@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest'
+
+import { projectAppState } from '@/domain/projection'
+
+import { makeCheckin, makeFeed, makeHabit, makeMakeup, makeStar } from './fixtures'
+
+const habits = [makeHabit('h1', 0), makeHabit('h2', 1), makeHabit('h3', 2)]
+
+describe('projectAppState', () => {
+  it('从事件流派生累计天数、连续、今日积分与余额', () => {
+    const events = [
+      makeCheckin('c1', '2026-12-13', 'h1', { intimacy: 15 }),
+      makeCheckin('c2', '2026-12-14', 'h1', { intimacy: 25 }),
+      makeCheckin('c3', '2026-12-15', 'h1', { intimacy: 15 }),
+      makeCheckin('c4', '2026-12-15', 'h2', { intimacy: 10 }),
+    ]
+
+    const projection = projectAppState({ events, habits, today: '2026-12-15' })
+
+    expect(projection.totalCheckinDays).toBe(3)
+    expect(projection.currentStreak).toBe(3)
+    expect(projection.longestStreak).toBe(3)
+    expect(projection.todayPoints).toBe(25)
+    expect(projection.todayCompletedHabitIds).toEqual(['h1', 'h2'])
+    expect(projection.intimacy).toBe(65)
+    expect(projection.balance).toBe(65)
+    expect(projection.totalCheckinEvents).toBe(4)
+    expect(projection.mood).toBe('happy')
+  })
+
+  it('喂养增加亲密度，补签只加天数并扣可用积分，星星独立累计', () => {
+    const events = [
+      makeCheckin('c1', '2026-12-10', 'h1', { intimacy: 25 }),
+      makeFeed('f1', '2026-12-11'),
+      makeMakeup('m1', '2026-12-12', 40),
+      makeStar('s1', '2026-12-13', 5),
+    ]
+
+    const projection = projectAppState({ events, habits, today: '2026-12-15' })
+
+    expect(projection.intimacy).toBe(35)
+    expect(projection.balance).toBe(-5)
+    expect(projection.stars).toBe(5)
+    expect(projection.totalCheckinDays).toBe(2)
+    // 补签不计连续，最近真实打卡在 12-10
+    expect(projection.currentStreak).toBe(0)
+    expect(projection.lastCheckinDate).toBe('2026-12-10')
+    expect(projection.mood).toBe('down')
+  })
+
+  it('阶段需要天数与亲密度双门槛，未达标时给出下一阶段进度', () => {
+    const events = [
+      makeCheckin('c1', '2026-12-13', 'h1', { intimacy: 15 }),
+      makeCheckin('c2', '2026-12-14', 'h1', { intimacy: 15 }),
+      makeCheckin('c3', '2026-12-15', 'h1', { intimacy: 15 }),
+    ]
+
+    const projection = projectAppState({ events, habits, today: '2026-12-15' })
+
+    expect(projection.totalCheckinDays).toBe(3)
+    expect(projection.intimacy).toBe(45)
+    expect(projection.reachedStageCount).toBe(0)
+    expect(projection.stageIndex).toBe(0)
+    expect(projection.stageProgress.nextStageIndex).toBe(0)
+    expect(projection.stageProgress.days).toEqual({ current: 3, target: 3, remaining: 0 })
+    expect(projection.stageProgress.intimacy).toEqual({ current: 45, target: 90, remaining: 45 })
+  })
+
+  it('双门槛都达标后解锁第 1 阶段，并推进到下一阶段目标', () => {
+    const events = [
+      makeCheckin('c1', '2026-12-13', 'h1', { intimacy: 35 }),
+      makeCheckin('c2', '2026-12-14', 'h1', { intimacy: 35 }),
+      makeCheckin('c3', '2026-12-15', 'h1', { intimacy: 35 }),
+    ]
+
+    const projection = projectAppState({ events, habits, today: '2026-12-15' })
+
+    expect(projection.intimacy).toBe(105)
+    expect(projection.reachedStageCount).toBe(1)
+    expect(projection.stageProgress.nextStageIndex).toBe(1)
+    expect(projection.stageProgress.days?.target).toBe(10)
+    expect(projection.stageProgress.intimacy?.target).toBe(300)
+  })
+
+  it('历史最高阶段保证只增不减', () => {
+    const projection = projectAppState({
+      events: [],
+      habits,
+      today: '2026-12-15',
+      maxStageReached: 2,
+    })
+
+    expect(projection.stageIndex).toBe(1)
+    expect(projection.reachedStageCount).toBe(2)
+    expect(projection.stageProgress.nextStageIndex).toBe(2)
+  })
+
+  it('归档习惯不计入启用数与今日完成', () => {
+    const withArchived = [makeHabit('h1', 0), makeHabit('h2', 1, { archived: true })]
+    const events = [makeCheckin('c1', '2026-12-15', 'h2')]
+
+    const projection = projectAppState({ events, habits: withArchived, today: '2026-12-15' })
+
+    expect(projection.activeHabitIds).toEqual(['h1'])
+    expect(projection.todayCompletedHabitIds).toEqual([])
+    expect(projection.todayBreakdown.total).toBe(0)
+  })
+
+  it('今日明细按完成比例与连续天数解释得分', () => {
+    const events = [
+      makeCheckin('c1', '2026-12-09', 'h1'),
+      makeCheckin('c2', '2026-12-10', 'h1'),
+      makeCheckin('c3', '2026-12-11', 'h1'),
+      makeCheckin('c4', '2026-12-12', 'h1'),
+      makeCheckin('c5', '2026-12-13', 'h1'),
+      makeCheckin('c6', '2026-12-14', 'h1'),
+      makeCheckin('c7', '2026-12-15', 'h1'),
+      makeCheckin('c8', '2026-12-15', 'h2'),
+    ]
+
+    const projection = projectAppState({ events, habits, today: '2026-12-15' })
+
+    expect(projection.todayBreakdown.total).toBe(25)
+    expect(projection.todayBreakdown.items.map((item) => item.applied)).toEqual([true, false, true])
+  })
+})

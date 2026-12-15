@@ -20,22 +20,61 @@ export const ECONOMY = {
   stageIntimacy: [90, 300, 900, 2900],
 } as const
 
+export type ScoreItemKey = 'base' | 'allHabits' | 'streak7'
+
+export interface ScoreBreakdownItem {
+  key: ScoreItemKey
+  points: number
+  /** 本次结算是否生效，用于 UI 解释"为什么是这些分" */
+  applied: boolean
+}
+
+export interface ScoreBreakdown {
+  /** 应用单日上限后的结果 */
+  total: number
+  /** 上限前的合计，便于解释被封顶 */
+  rawTotal: number
+  capApplied: boolean
+  items: ScoreBreakdownItem[]
+}
+
 /**
- * 每日打卡积分（每日结算一次）。
- * 当日无完成习惯返回 0；全勤与连续 7 天加成可叠加，最终受单日上限约束。
+ * 每日打卡积分明细（每日结算一次）。
+ * 当日无完成习惯时所有加成均不生效，返回 0 分。
  */
+export function buildScoreBreakdown(
+  completed: number,
+  active: number,
+  naturalStreak: number,
+): ScoreBreakdown {
+  const hasCheckin = completed > 0
+  const items: ScoreBreakdownItem[] = [
+    { key: 'base', points: ECONOMY.checkinBase, applied: hasCheckin },
+    {
+      key: 'allHabits',
+      points: ECONOMY.allHabitsBonus,
+      applied: hasCheckin && completed >= active,
+    },
+    {
+      key: 'streak7',
+      points: ECONOMY.streak7Bonus,
+      applied: hasCheckin && naturalStreak >= 7,
+    },
+  ]
+
+  const rawTotal = items.reduce((sum, item) => sum + (item.applied ? item.points : 0), 0)
+  const total = Math.min(rawTotal, ECONOMY.checkinDailyCap)
+
+  return { total, rawTotal, capApplied: rawTotal > total, items }
+}
+
+/** 每日打卡积分（每日结算一次），等价于明细的 total */
 export function calcDailyCheckinPoints(
   completed: number,
   active: number,
   naturalStreak: number,
 ): number {
-  if (completed <= 0) return 0
-
-  let points = ECONOMY.checkinBase
-  if (completed >= active) points += ECONOMY.allHabitsBonus
-  if (naturalStreak >= 7) points += ECONOMY.streak7Bonus
-
-  return Math.min(points, ECONOMY.checkinDailyCap)
+  return buildScoreBreakdown(completed, active, naturalStreak).total
 }
 
 /**

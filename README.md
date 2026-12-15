@@ -1,6 +1,6 @@
 # 宠物打卡（pet-habit）
 
-手机端本地优先的打卡养成 App。当前为 **M0 工程骨架**：四 Tab 路由、domain 类型与规则、IndexedDB 事件存储、platform 适配层入口与工程化链路已就绪，业务主流程待 M1 接入。
+手机端本地优先的打卡养成 App。当前为 **M1 核心循环**：习惯创建与管理、每日打卡结算、宠物成长与外观、统计月历、提醒配置、JSON 导出导入全部可用，数据只存在本机。
 
 架构依据：[docs/技术架构方案.md](docs/技术架构方案.md)。
 
@@ -9,38 +9,63 @@
 - Vue 3 + TypeScript + Composition API
 - Vant 4（按需引入）+ Pinia + Vue Router 4
 - Vite + pnpm + Vitest
-- Dexie（IndexedDB）
-- Capacitor 7（原生外壳，M0 仅预留配置）
+- Dexie（IndexedDB，事件表 append-only + 投影计算）
+- Capacitor 7（原生外壳，M2 接入，当前仅保留配置）
+
+## 已实现功能（M1）
+
+| 页面 | 能力                                                                                                              |
+| ---- | ----------------------------------------------------------------------------------------------------------------- |
+| 今日 | 创建/编辑习惯（上限 3）、逐个打卡、每日结算与可解释得分明细、打卡成功反馈、喂养/商城入口占位                      |
+| 养成 | 宠物外观（漏卡黯淡、不回退数值）、累计天数 + 亲密度双门槛进度、3/10/30/100 天阶段节点                             |
+| 数据 | 累计/当前/最长连续天数、本月打卡、累计次数与亲密度、月历热力                                                      |
+| 我的 | 宠物改名、习惯管理（编辑/归档）、提醒开关与时间（仅存配置）、JSON 导出/导入（校验和 + 预览 + 自动备份）、版本信息 |
+
+喂养与商城本轮只有入口占位；喂养每日上限可配置，食物价格由 `config/gameplay.ts` 注入，当前为 `null`，domain 不写死定价。
 
 ## 目录结构
 
 ```text
 .
-├── docs/技术架构方案.md        # 架构定稿，M0/M1 验收依据
+├── docs/技术架构方案.md        # 架构定稿
 ├── capacitor.config.ts          # Capacitor 7 外壳配置（webDir: dist）
 ├── vitest.config.ts
 ├── src
-│   ├── App.vue                  # 应用外壳：内容区 + 底部 TabBar
+│   ├── App.vue                  # 启动加载、TabBar、全局反馈
 │   ├── main.ts                  # 注册 Pinia / Router
-│   ├── router/index.ts          # hash 路由骨架
-│   ├── constants/tabs.ts        # 路由路径与 Tab 配置
+│   ├── router/index.ts          # hash 路由
+│   ├── constants                # 路由 / 习惯图标色板 / 得分文案
 │   ├── domain                   # 纯 TS，零框架依赖
-│   │   ├── types.ts             # LocalDate / AppEvent / Settings 等唯一数据契约
-│   │   ├── economy.ts           # ECONOMY 常量 + 打卡计算 + 喂养规则
+│   │   ├── types.ts             # LocalDate / AppEvent / Settings 等数据契约
+│   │   ├── economy.ts           # ECONOMY 常量、得分明细与打卡积分
+│   │   ├── checkin.ts           # 打卡结算（增量补齐，不重复发分）
+│   │   ├── projection.ts        # 事件流 → 天数/连续/积分/亲密度/阶段/心情
+│   │   ├── streak.ts            # 自然连续与累计天数
 │   │   ├── growth.ts            # 天数 + 亲密度双门槛阶段判定
-│   │   ├── calendar.ts          # 本地日期键
+│   │   ├── appearance.ts        # 漏卡 → 外观状态（不改数值）
+│   │   ├── habits.ts            # 习惯上限与顺序
+│   │   ├── stats.ts             # 月历热力
+│   │   ├── settings.ts          # 默认设置与提醒时间校验
+│   │   ├── calendar.ts          # 本地日期键、跨天、月份网格
 │   │   └── __tests__/
 │   ├── data
 │   │   ├── db.ts                # Dexie schema（events / snapshot / backups / meta）
-│   │   └── repositories/eventRepo.ts
+│   │   ├── repositories          # event / snapshot / settings / meta / app
+│   │   ├── transfer              # serialize（校验和）/ validate / migrate / importPlan
+│   │   └── __tests__/
 │   ├── platform                 # 系统能力适配层唯一入口
-│   │   ├── index.ts
-│   │   └── clock.ts             # 可注入时钟
-│   ├── stores/useBootstrap.ts   # 启动流程占位
+│   │   ├── clock.ts             # 可注入时钟
+│   │   ├── file.ts              # 下载 / 选择 JSON（后续替换为 Capacitor）
+│   │   └── id.ts
+│   ├── stores
+│   │   ├── useAppStore.ts       # 状态容器 + 编排（规则全部在 domain）
+│   │   └── useBootstrap.ts      # 启动流程
 │   ├── ui
+│   │   ├── composables          # useToday / useFeedback
+│   │   ├── components           # PetAvatar / HabitListItem / ScoreBreakdownList / StageProgress / MonthHeatmap ...
 │   │   ├── layout/TabBar.vue
 │   │   └── views/{home,pet,stats,settings}/
-│   ├── config/gameplay.ts       # 喂养消耗运行时配置（待商城定价）
+│   ├── config/gameplay.ts       # 喂养运行时配置（食物价格待商城方案）
 │   └── styles/index.scss
 └── .github/workflows/web-ci.yml # lint / typecheck / test / build
 ```
@@ -49,31 +74,35 @@
 
 ```bash
 pnpm install
-pnpm dev          # http://localhost:5173
+pnpm dev          # http://localhost:5173 ，手机同局域网可用 --host 访问
 pnpm test
 pnpm typecheck
 pnpm lint
 pnpm format
-pnpm build
+pnpm build        # vue-tsc + vite build
 pnpm preview
 ```
 
-## 经济规则（已定稿）
+## 经济与成长规则（已定稿）
 
 | 规则         | 数值                                                  |
 | ------------ | ----------------------------------------------------- |
 | 每日打卡结算 | 基础 15 + 全勤 10 + 连续 ≥ 7 天 10，单日上限 35       |
+| 结算方式     | 每天一次，首次打卡预结算，后续打卡只补齐差额          |
 | 养成阶段     | 累计 3 / 10 / 30 / 100 天，对应亲密度 90/300/900/2900 |
-| 喂养次数     | 每日上限 3 次                                         |
+| 漏卡         | 只改外观（happy/normal/down/sad），不扣亲密度与阶段   |
+| 喂养次数     | 每日上限 3 次（消耗方式待商城定价）                   |
 
-喂养消耗正在调整为「积分在商城兑换食物」，因此 `domain/economy.ts` 只定义规则与配置结构，食物价格由 `config/gameplay.ts` 的 `foodCost` 注入，当前为 `null`（未定价），domain 内不写死。
+## 数据与备份
 
-## 原生外壳（后续）
+- 唯一事实来源是 `events` 事件表（append-only），亲密度、余额、阶段、连续天数均实时投影计算，重开应用结果一致。
+- 导出只包含原始事实 + `checksum` + `schemaVersion`；导入前做结构校验、校验和校验、影响预览，用户确认后在事务内覆盖并自动备份（最多保留 3 份）。
+- 提醒目前只持久化 `reminderEnabled` / `reminderTime`，通知能力在 M2 原生外壳接入。
+
+## 原生外壳（后续 M2）
 
 ```bash
 pnpm add @capacitor/android && pnpm exec cap add android
 pnpm add @capacitor/ios && pnpm exec cap add ios
 pnpm cap:sync
 ```
-
-M0 不执行原生打包，仅保留 `capacitor.config.ts` 与 `cap:sync` 脚本。M1 前不引入通知 / 文件 / PWA 插件。

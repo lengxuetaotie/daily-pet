@@ -1,0 +1,181 @@
+import { resolveMood } from './appearance'
+import { buildScoreBreakdown, ECONOMY, type ScoreBreakdown } from './economy'
+import { listActiveHabits } from './habits'
+import {
+  calcCurrentStreak,
+  calcLongestStreak,
+  collectCheckinDays,
+  collectManualCheckinDates,
+} from './streak'
+import type { AppEvent, Habit, LocalDate, Mood } from './types'
+
+export interface ThresholdProgress {
+  current: number
+  target: number
+  remaining: number
+}
+
+export interface StageProgress {
+  /** 下一阶段序号；已达最高阶段时为 null */
+  nextStageIndex: number | null
+  days: ThresholdProgress | null
+  intimacy: ThresholdProgress | null
+}
+
+export interface AppProjection {
+  today: LocalDate
+  totalCheckinDays: number
+  currentStreak: number
+  longestStreak: number
+  /** 累计打卡事件条数（不含补签） */
+  totalCheckinEvents: number
+  checkinDates: LocalDate[]
+  todayCompletedHabitIds: string[]
+  todayPoints: number
+  intimacy: number
+  balance: number
+  stars: number
+  mood: Mood
+  lastCheckinDate: LocalDate | null
+  /** 已解锁阶段数 0..4 */
+  reachedStageCount: number
+  /** 当前展示阶段 0..3（未解锁任何阶段时为 0） */
+  stageIndex: number
+  /** 历史最高已解锁阶段数（0..4），保证阶段只增不减 */
+  maxStageReached: number
+  stageProgress: StageProgress
+  todayBreakdown: ScoreBreakdown
+  activeHabitIds: string[]
+}
+
+export interface ProjectionInput {
+  events: readonly AppEvent[]
+  habits: readonly Habit[]
+  today: LocalDate
+  /** 历史最高已解锁阶段数（0..4），保证阶段只增不减（即使调高阈值也不掉阶） */
+  maxStageReached?: number
+}
+
+function maxDate(dates: ReadonlySet<LocalDate>): LocalDate | null {
+  let latest: LocalDate | null = null
+  for (const date of dates) {
+    if (latest === null || date > latest) latest = date
+  }
+  return latest
+}
+
+function thresholdProgress(current: number, target: number): ThresholdProgress {
+  return { current, target, remaining: Math.max(0, target - current) }
+}
+
+/** 事件日志 → 派生状态；不做任何 IO，重放结果与重启后完全一致 */
+export function projectAppState(input: ProjectionInput): AppProjection {
+  const { events, habits, today } = input
+
+  const manualDates = collectManualCheckinDates(events)
+  const allCheckinDates = collectCheckinDays(events)
+  const totalCheckinDays = allCheckinDates.size
+  const currentStreak = calcCurrentStreak(manualDates, today)
+  const longestStreak = calcLongestStreak(manualDates)
+
+  const activeHabits = listActiveHabits(habits)
+  const activeHabitIds = activeHabits.map((habit) => habit.id)
+  const activeIdSet = new Set(activeHabitIds)
+
+  const todayEvents = events.filter(
+    (event): event is Extract<AppEvent, { kind: 'checkin' }> =>
+      event.date === today && event.kind === 'checkin' && activeIdSet.has(event.habitId),
+  )
+  const todayCompletedHabitIds = [...new Set(todayEvents.map((event) => event.habitId))]
+  const todayPoints = events.reduce(
+    (sum, event) => (event.kind === 'checkin' && event.date === today ? sum + event.intimacy : sum),
+    0,
+  )
+
+  let intimacy = 0
+  let balance = 0
+  let stars = 0
+  let totalCheckinEvents = 0
+
+  for (const event of events) {
+    switch (event.kind) {
+      case 'checkin':
+        intimacy += event.intimacy
+        balance += event.balance
+        totalCheckinEvents += 1
+        break
+      case 'feed':
+        intimacy += event.intimacy
+        balance += event.balance
+        break
+      case 'makeup':
+        balance -= event.cost
+        break
+      case 'star':
+        stars += event.stars
+        break
+      case 'appearanceSeen':
+        break
+    }
+  }
+
+  let reachedStageCount = 0
+  for (let index = 0; index < ECONOMY.stageDays.length; index += 1) {
+    const requiredDays = ECONOMY.stageDays[index]
+    const requiredIntimacy = ECONOMY.stageIntimacy[index]
+    if (
+      requiredDays !== undefined &&
+      requiredIntimacy !== undefined &&
+      totalCheckinDays >= requiredDays &&
+      intimacy >= requiredIntimacy
+    ) {
+      reachedStageCount = index + 1
+    }
+  }
+
+  const computedStageCount = reachedStageCount
+  const maxStageReached = Math.min(
+    Math.max(computedStageCount, input.maxStageReached ?? 0),
+    ECONOMY.stageDays.length,
+  )
+  const stageIndex = Math.max(0, maxStageReached - 1)
+  const nextStageIndex = maxStageReached >= ECONOMY.stageDays.length ? null : maxStageReached
+  const nextDays = nextStageIndex === null ? undefined : ECONOMY.stageDays[nextStageIndex]
+  const nextIntimacy = nextStageIndex === null ? undefined : ECONOMY.stageIntimacy[nextStageIndex]
+  const stageProgress: StageProgress =
+    nextStageIndex === null || nextDays === undefined || nextIntimacy === undefined
+      ? { nextStageIndex: null, days: null, intimacy: null }
+      : {
+          nextStageIndex,
+          days: thresholdProgress(totalCheckinDays, nextDays),
+          intimacy: thresholdProgress(intimacy, nextIntimacy),
+        }
+
+  const todayBreakdown = buildScoreBreakdown(
+    todayCompletedHabitIds.length,
+    activeHabitIds.length,
+    currentStreak,
+  )
+
+  return {
+    today,
+    totalCheckinDays,
+    currentStreak,
+    longestStreak,
+    totalCheckinEvents,
+    checkinDates: [...allCheckinDates].sort(),
+    todayCompletedHabitIds,
+    todayPoints,
+    intimacy,
+    balance,
+    stars,
+    mood: resolveMood(maxDate(manualDates), today),
+    lastCheckinDate: maxDate(manualDates),
+    reachedStageCount: maxStageReached,
+    stageIndex,
+    maxStageReached,
+    stageProgress,
+    todayBreakdown,
+    activeHabitIds,
+  }
+}
