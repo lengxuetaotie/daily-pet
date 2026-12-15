@@ -62,6 +62,8 @@ export interface AppProjection {
   todayPurchases: Record<string, number>
   /** 已拥有的装饰 id */
   ownedDecorations: string[]
+  /** 当前佩戴的装饰；null 表示未佩戴 */
+  equippedDecoration: string | null
   /** 可用的补签卡 */
   makeupCards: number
   /** 本月（按被补日期归属）已补签天数 */
@@ -121,6 +123,7 @@ export function projectAppState(input: ProjectionInput): AppProjection {
   let fedCountToday = 0
   const todayPurchases: Record<string, number> = {}
   const ownedDecorations = new Set<string>()
+  let equippedDecoration: string | null = null
   const makeupUsedByMonth: Record<string, number> = {}
 
   for (const event of events) {
@@ -157,6 +160,10 @@ export function projectAppState(input: ProjectionInput): AppProjection {
       case 'decorationPurchase':
         stars -= event.costStars
         ownedDecorations.add(event.decorationId)
+        break
+      case 'decorationEquip':
+        // 只记外观，不参与任何成长数值
+        equippedDecoration = event.decorationId
         break
       case 'appearanceSeen':
         break
@@ -230,6 +237,7 @@ export function projectAppState(input: ProjectionInput): AppProjection {
     fedCountToday,
     todayPurchases,
     ownedDecorations: [...ownedDecorations],
+    equippedDecoration,
     makeupCards: countMakeupCards(events).available,
     makeupUsedThisMonth: makeupUsedByMonth[monthKeyOf(today)] ?? 0,
     makeupUsedByMonth,

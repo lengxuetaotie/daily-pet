@@ -43,9 +43,9 @@ describe('日期运算', () => {
     expect(isValidLocalDate(20261215)).toBe(false)
   })
 
-  it('toLocalISODateTime 带本地时区偏移', () => {
-    const value = toLocalISODateTime(new Date(2026, 0, 5, 9, 30, 5))
-    expect(value).toMatch(/^2026-01-05T09:30:05[+-]\d{2}:\d{2}$/)
+  it('toLocalISODateTime 带本地时区偏移与毫秒', () => {
+    const value = toLocalISODateTime(new Date(2026, 0, 5, 9, 30, 5, 123))
+    expect(value).toMatch(/^2026-01-05T09:30:05\.123[+-]\d{2}:\d{2}$/)
   })
 })
 

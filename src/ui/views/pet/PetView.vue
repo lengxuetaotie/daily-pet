@@ -19,6 +19,10 @@ const petName = computed(() => app.pet?.name ?? app.settings.petName)
 const ownedDecorations = computed(() =>
   DECORATIONS.filter((decoration) => projection.value.ownedDecorations.includes(decoration.id)),
 )
+const equippedDecoration = computed(
+  () => DECORATIONS.find((decoration) => decoration.id === projection.value.equippedDecoration) ?? null,
+)
+const feastStock = computed(() => projection.value.inventoryQuantities.feast ?? 0)
 
 const stageText = computed(() => {
   if (projection.value.reachedStageCount === 0) {
@@ -36,6 +40,10 @@ const lastCheckinText = computed(() =>
 function goShop() {
   void router.push(ROUTE_PATHS.shop)
 }
+
+function goCodex() {
+  void router.push(ROUTE_PATHS.codex)
+}
 </script>
 
 <template>
@@ -48,10 +56,18 @@ function goShop() {
 
     <SectionCard :padded="false">
       <div class="pet-hero">
-        <PetAvatar :mood="projection.mood" :stage-index="projection.stageIndex" size="lg" />
+        <PetAvatar
+          :mood="projection.mood"
+          :stage-index="projection.stageIndex"
+          :decoration="projection.equippedDecoration"
+          size="lg"
+        />
         <div class="pet-hero__status">
           <span class="pet-hero__mood">{{ MOOD_LABELS[projection.mood] }}</span>
           <p class="pet-hero__hint">{{ MOOD_HINTS[projection.mood] }}</p>
+          <p v-if="equippedDecoration" class="pet-hero__deco">
+            已佩戴 {{ equippedDecoration.name }} · 纯外观
+          </p>
         </div>
       </div>
     </SectionCard>
@@ -82,6 +98,21 @@ function goShop() {
       </div>
     </SectionCard>
 
+    <SectionCard title="图鉴" subtitle="收集四阶段形态、装饰与特别料理">
+      <div class="shop-entry">
+        <div class="shop-entry__main">
+          <span class="shop-entry__title">已解锁形态 {{ projection.reachedStageCount }}/4</span>
+          <span class="shop-entry__meta">
+            装饰 {{ ownedDecorations.length }}/{{ DECORATIONS.length }} · 特别料理库存
+            {{ feastStock }} 份
+          </span>
+        </div>
+        <van-button size="small" round plain type="primary" @click="goCodex">
+          查看图鉴
+        </van-button>
+      </div>
+    </SectionCard>
+
     <SectionCard title="商城" subtitle="食物用积分兑换，装饰用星星兑换">
       <div class="shop-entry">
         <div class="shop-entry__main">
@@ -97,9 +128,15 @@ function goShop() {
       <div class="deco-block">
         <p class="deco-block__title">已拥有装饰</p>
         <div v-if="ownedDecorations.length > 0" class="deco-list">
-          <span v-for="decoration in ownedDecorations" :key="decoration.id" class="deco-chip">
+          <span
+            v-for="decoration in ownedDecorations"
+            :key="decoration.id"
+            class="deco-chip"
+            :class="{ 'deco-chip--equipped': decoration.id === projection.equippedDecoration }"
+          >
             <van-icon :name="decoration.icon" />
             {{ decoration.name }}
+            <em v-if="decoration.id === projection.equippedDecoration">佩戴中</em>
           </span>
         </div>
         <p v-else class="deco-block__empty">还没有装饰，商城里有 3 个基础款，只花星星不影响成长。</p>
@@ -136,6 +173,12 @@ function goShop() {
   color: #646566;
   font-size: 12px;
   line-height: 1.7;
+}
+
+.pet-hero__deco {
+  margin: 0;
+  color: #b4741c;
+  font-size: 11px;
 }
 
 .stat-row {
@@ -232,5 +275,18 @@ function goShop() {
   background: #fff8ec;
   color: #8a5a14;
   font-size: 12px;
+}
+
+.deco-chip em {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #07c160;
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+}
+
+.deco-chip--equipped {
+  box-shadow: inset 0 0 0 1px rgba(7, 193, 96, 0.35);
 }
 </style>

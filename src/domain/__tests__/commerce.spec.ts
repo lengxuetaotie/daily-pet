@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
-import { DECORATIONS, FOODS, INVENTORY_LIMIT, PURCHASABLE_FOODS, STAR_REWARDS, findFood } from '@/config/commerce'
 import {
+  DECORATION_IDS,
+  DECORATIONS,
+  FEAST_GRANTS,
+  FOODS,
+  INVENTORY_LIMIT,
+  PURCHASABLE_FOODS,
+  STAR_REWARDS,
+  findFood,
+} from '@/config/commerce'
+import {
+  planDecorationEquip,
   planDecorationPurchase,
+  planFeastGrants,
   planFoodPurchase,
   planRestock,
   planStarRewards,
@@ -234,6 +245,78 @@ describe('planDecorationPurchase', () => {
       ok: false,
       reason: 'insufficient_stars',
     })
+  })
+})
+
+describe('planDecorationEquip', () => {
+  it('已拥有的装饰可以佩戴，null 表示摘下', () => {
+    expect(
+      planDecorationEquip({
+        decorationId: 'scarf',
+        owned: ['scarf'],
+        knownIds: DECORATION_IDS,
+      }),
+    ).toEqual({ ok: true, decorationId: 'scarf' })
+    expect(
+      planDecorationEquip({ decorationId: null, owned: ['scarf'], knownIds: DECORATION_IDS }),
+    ).toEqual({ ok: true, decorationId: null })
+  })
+
+  it('未拥有或未知装饰不能佩戴', () => {
+    expect(
+      planDecorationEquip({
+        decorationId: 'straw-hat',
+        owned: ['scarf'],
+        knownIds: DECORATION_IDS,
+      }),
+    ).toEqual({ ok: false, reason: 'not_owned' })
+    expect(
+      planDecorationEquip({
+        decorationId: 'unknown',
+        owned: [],
+        knownIds: DECORATION_IDS,
+      }),
+    ).toEqual({ ok: false, reason: 'unknown_decoration' })
+  })
+})
+
+describe('planFeastGrants', () => {
+  const base = {
+    grantedEvolution: 0,
+    grantedMilestone: 0,
+    config: FEAST_GRANTS,
+  }
+
+  it('每解锁阶段与每达成累计天数里程碑各赠送 1 份', () => {
+    expect(
+      planFeastGrants({ ...base, reachedStageCount: 1, totalCheckinDays: 7 }),
+    ).toEqual({ evolution: 1, milestone: 1, milestoneReached: 1 })
+
+    expect(
+      planFeastGrants({ ...base, reachedStageCount: 3, totalCheckinDays: 30 }),
+    ).toEqual({ evolution: 3, milestone: 2, milestoneReached: 2 })
+  })
+
+  it('已发放数量会从目标中扣除，避免重复赠送', () => {
+    expect(
+      planFeastGrants({
+        ...base,
+        reachedStageCount: 2,
+        totalCheckinDays: 100,
+        grantedEvolution: 1,
+        grantedMilestone: 2,
+      }),
+    ).toEqual({ evolution: 1, milestone: 1, milestoneReached: 3 })
+
+    expect(
+      planFeastGrants({
+        ...base,
+        reachedStageCount: 2,
+        totalCheckinDays: 100,
+        grantedEvolution: 2,
+        grantedMilestone: 3,
+      }),
+    ).toEqual({ evolution: 0, milestone: 0, milestoneReached: 3 })
   })
 })
 

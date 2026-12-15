@@ -5,6 +5,7 @@ import { projectAppState } from '@/domain/projection'
 import {
   makeCardGrant,
   makeCheckin,
+  makeDecorationEquip,
   makeDecorationPurchase,
   makeFeed,
   makeFoodPurchase,
@@ -188,5 +189,30 @@ describe('projectAppState', () => {
     expect(projection.totalCheckinDays).toBe(3)
     expect(projection.intimacy).toBe(0)
     expect(projection.currentStreak).toBe(0)
+  })
+
+  it('装饰佩戴以最后一条事件为准，摘下后为空，且不影响数值', () => {
+    const events = [
+      makeCheckin('c1', '2026-12-15', 'h1', { intimacy: 25 }),
+      makeStar('s1', '2026-12-15', 20),
+      makeDecorationPurchase('d1', '2026-12-15', { decorationId: 'scarf', costStars: 8 }),
+      makeDecorationPurchase('d2', '2026-12-15', { decorationId: 'straw-hat', costStars: 12 }),
+      makeDecorationEquip('e1', '2026-12-15', 'scarf'),
+      makeDecorationEquip('e2', '2026-12-15', 'straw-hat'),
+    ]
+
+    const equipped = projectAppState({ events, habits, today: '2026-12-15' })
+    expect(equipped.equippedDecoration).toBe('straw-hat')
+    expect(equipped.ownedDecorations).toEqual(['scarf', 'straw-hat'])
+    expect(equipped.intimacy).toBe(25)
+    expect(equipped.stars).toBe(0)
+
+    const removed = projectAppState({
+      events: [...events, makeDecorationEquip('e3', '2026-12-15', null)],
+      habits,
+      today: '2026-12-15',
+    })
+    expect(removed.equippedDecoration).toBeNull()
+    expect(removed.ownedDecorations).toEqual(['scarf', 'straw-hat'])
   })
 })

@@ -320,4 +320,50 @@ describe('prepareImport', () => {
       expect(overLimitResult.errors.some((error) => error.includes('补签次数超过上限'))).toBe(true)
     }
   })
+
+  it('装饰佩戴必须已拥有，摘下与合法佩戴可导入', async () => {
+    const base = makeData([
+      {
+        id: 'd1',
+        kind: 'decorationPurchase',
+        date: '2026-12-15',
+        decorationId: 'scarf',
+        costStars: 8,
+        createdAt: '2026-12-15T09:00:00+08:00',
+      },
+      {
+        id: 'e1',
+        kind: 'decorationEquip',
+        date: '2026-12-15',
+        decorationId: 'scarf',
+        createdAt: '2026-12-15T09:10:00+08:00',
+      },
+      {
+        id: 'e2',
+        kind: 'decorationEquip',
+        date: '2026-12-15',
+        decorationId: null,
+        createdAt: '2026-12-15T09:20:00+08:00',
+      },
+    ])
+    expect((await prepareImport(await makeRaw(base), '2026-12-15')).ok).toBe(true)
+
+    const notOwned = await makeRaw({
+      ...base,
+      events: [
+        {
+          id: 'e1',
+          kind: 'decorationEquip',
+          date: '2026-12-15',
+          decorationId: 'scarf',
+          createdAt: '2026-12-15T09:10:00+08:00',
+        },
+      ],
+    })
+    const result = await prepareImport(notOwned, '2026-12-15')
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.errors.some((error) => error.includes('未拥有的装饰'))).toBe(true)
+    }
+  })
 })

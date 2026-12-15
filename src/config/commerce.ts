@@ -1,4 +1,9 @@
-import type { DecorationDefinition, FoodDefinition, StarRewardTable } from '@/domain/commerce'
+import type {
+  DecorationDefinition,
+  FeastGrantConfig,
+  FoodDefinition,
+  StarRewardTable,
+} from '@/domain/commerce'
 
 /**
  * 商城数值配置。
@@ -100,6 +105,19 @@ export function findFood(foodId: string | null | undefined): FoodDefinition | nu
 
 export function findDecoration(decorationId: string): DecorationDefinition | null {
   return DECORATIONS.find((decoration) => decoration.id === decorationId) ?? null
+}
+
+export const DECORATION_IDS: readonly string[] = DECORATIONS.map((decoration) => decoration.id)
+
+/**
+ * 特别料理（feast）不售卖，只由两类行为赠送：
+ * - 进化：每解锁一个阶段赠 1 份；
+ * - 里程碑：累计打卡 7 / 30 / 100 天各赠 1 份。
+ */
+export const FEAST_GRANTS: FeastGrantConfig = {
+  milestoneDays: [7, 30, 100],
+  perEvolution: 1,
+  perMilestone: 1,
 }
 
 export const PURCHASABLE_FOODS: readonly FoodDefinition[] = FOODS.filter((food) => food.purchasable)

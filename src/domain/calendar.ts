@@ -11,7 +11,7 @@ export function toLocalDateKey(date: Date): LocalDate {
   return `${year}-${month}-${day}`
 }
 
-/** 带本地时区偏移的 ISO 时间，用于 createdAt / exportedAt */
+/** 带本地时区偏移的 ISO 时间（含毫秒），用于 createdAt / exportedAt */
 export function toLocalISODateTime(date: Date): string {
   const offsetMinutes = -date.getTimezoneOffset()
   const sign = offsetMinutes >= 0 ? '+' : '-'
@@ -22,8 +22,9 @@ export function toLocalISODateTime(date: Date): string {
     String(date.getMinutes()).padStart(2, '0'),
     String(date.getSeconds()).padStart(2, '0'),
   ].join(':')
+  const milliseconds = String(date.getMilliseconds()).padStart(3, '0')
 
-  return `${toLocalDateKey(date)}T${time}${sign}${offsetHour}:${offsetMinute}`
+  return `${toLocalDateKey(date)}T${time}.${milliseconds}${sign}${offsetHour}:${offsetMinute}`
 }
 
 /** 由日期键解析为本地零点时间 */

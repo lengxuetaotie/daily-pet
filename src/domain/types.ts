@@ -93,6 +93,14 @@ export type AppEvent =
     }
   | {
       id: string
+      kind: 'decorationEquip'
+      date: LocalDate
+      /** 佩戴的装饰；null 表示摘下。纯外观，不影响任何成长数值 */
+      decorationId: string | null
+      createdAt: ISODateTime
+    }
+  | {
+      id: string
       kind: 'makeup'
       /** 被补签的日期 */
       date: LocalDate

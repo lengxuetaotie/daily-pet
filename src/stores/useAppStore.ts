@@ -12,11 +12,14 @@ import {
   type CheckinSettlementResult,
 } from '@/domain/checkin'
 import {
+  planDecorationEquip,
   planDecorationPurchase,
+  planFeastGrants,
   planFoodPurchase,
   planRestock,
   planStarRewards,
   settleFeed,
+  type DecorationEquipResult,
   type DecorationPurchaseResult,
   type FeedSettlementResult,
   type FoodPurchaseResult,
@@ -40,6 +43,8 @@ import type { AppEvent, Habit, LocalDate, PetState, Settings, StarReason } from 
 import { createId, now, todayKey } from '@/platform'
 
 import {
+  DECORATION_IDS,
+  FEAST_GRANTS,
   INVENTORY_LIMIT,
   ONBOARDING_GRANT,
   PURCHASABLE_FOODS,
@@ -156,7 +161,7 @@ export const useAppStore = defineStore('app', () => {
     const created: PetState = {
       id: createId(),
       name: currentSettings.petName || '团子',
-      createdAt: toLocalISODateTime(now()),
+      createdAt: nextCreatedAt(),
     }
     await appRepo.savePet(created)
     return created
@@ -168,6 +173,23 @@ export const useAppStore = defineStore('app', () => {
       maxStageReached.value = nextStageCount
       await appRepo.setMaxStageReached(nextStageCount)
     }
+  }
+
+  /** 创建时间：毫秒精度 + 单调递增，避免同一秒内的事件在重开后顺序颠倒 */
+  let lastCreatedMs = 0
+  function nextCreatedAt(): string {
+    const ms = Math.max(now().getTime(), lastCreatedMs + 1)
+    lastCreatedMs = ms
+    return toLocalISODateTime(new Date(ms))
+  }
+
+  /** 读取已有数据后同步时间游标，保证新事件一定排在旧事件之后 */
+  function syncCreatedCursor(loaded: readonly AppEvent[]): void {
+    const loadedMax = loaded.reduce(
+      (max, event) => Math.max(max, Date.parse(event.createdAt) || 0),
+      0,
+    )
+    lastCreatedMs = Math.max(lastCreatedMs, loadedMax)
   }
 
   /** 所有写入都走事件表，写完立即同步内存副本触发投影重算 */
@@ -190,7 +212,7 @@ export const useAppStore = defineStore('app', () => {
       foodId: ONBOARDING_GRANT.foodId,
       quantity: ONBOARDING_GRANT.quantity,
       source: 'onboarding',
-      createdAt: toLocalISODateTime(now()),
+      createdAt: nextCreatedAt(),
     })
   }
 
@@ -217,7 +239,7 @@ export const useAppStore = defineStore('app', () => {
         date: today.value,
         stars: award.stars,
         reason: award.reason,
-        createdAt: toLocalISODateTime(now()),
+        createdAt: nextCreatedAt(),
       })
     }
   }
@@ -239,8 +261,43 @@ export const useAppStore = defineStore('app', () => {
       date: today.value,
       quantity,
       source: 'milestone',
-      createdAt: toLocalISODateTime(now()),
+      createdAt: nextCreatedAt(),
     })
+  }
+
+  /** 特别料理：进化（解锁阶段）与累计天数里程碑赠送，按差额补发 */
+  async function grantFeastRewards(): Promise<void> {
+    let grantedEvolution = 0
+    let grantedMilestone = 0
+    for (const event of events.value) {
+      if (event.kind !== 'foodGrant' || event.foodId !== 'feast') continue
+      if (event.source === 'evolution') grantedEvolution += event.quantity
+      if (event.source === 'milestone') grantedMilestone += event.quantity
+    }
+
+    const plan = planFeastGrants({
+      reachedStageCount: projection.value.reachedStageCount,
+      totalCheckinDays: projection.value.totalCheckinDays,
+      grantedEvolution,
+      grantedMilestone,
+      config: FEAST_GRANTS,
+    })
+
+    const grants: { quantity: number; source: 'evolution' | 'milestone' }[] = []
+    if (plan.evolution > 0) grants.push({ quantity: plan.evolution, source: 'evolution' })
+    if (plan.milestone > 0) grants.push({ quantity: plan.milestone, source: 'milestone' })
+
+    for (const grant of grants) {
+      await appendEvent({
+        id: createId(),
+        kind: 'foodGrant',
+        date: today.value,
+        foodId: 'feast',
+        quantity: grant.quantity,
+        source: grant.source,
+        createdAt: nextCreatedAt(),
+      })
+    }
   }
 
   async function init(force = false): Promise<void> {
@@ -255,6 +312,7 @@ export const useAppStore = defineStore('app', () => {
       habits.value = snapshot.habits
       settings.value = snapshot.settings
       events.value = snapshot.events
+      syncCreatedCursor(snapshot.events)
       maxStageReached.value = snapshot.maxStageReached
       pet.value = snapshot.pet ?? (await createInitialPet(snapshot.settings))
       ready.value = true
@@ -262,6 +320,7 @@ export const useAppStore = defineStore('app', () => {
       await persistStageIfNeeded()
       await ensureOnboardingGrant()
       await grantMakeupCards()
+      await grantFeastRewards()
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : '数据加载失败'
       throw cause
@@ -288,7 +347,7 @@ export const useAppStore = defineStore('app', () => {
       icon: input.icon,
       color: input.color,
       order: nextHabitOrder(habits.value),
-      createdAt: toLocalISODateTime(now()),
+      createdAt: nextCreatedAt(),
       archivedAt: null,
     }
     const next = [...habits.value, habit]
@@ -347,7 +406,7 @@ export const useAppStore = defineStore('app', () => {
       habitId,
       intimacy: settlement.delta,
       balance: settlement.delta,
-      createdAt: toLocalISODateTime(now()),
+      createdAt: nextCreatedAt(),
       source: 'manual',
     }
 
@@ -358,6 +417,7 @@ export const useAppStore = defineStore('app', () => {
       await persistStageIfNeeded()
       await grantStarRewards()
       await grantMakeupCards()
+      await grantFeastRewards()
     } finally {
       pendingHabitId.value = null
     }
@@ -391,7 +451,7 @@ export const useAppStore = defineStore('app', () => {
       habitId: result.settlement.habitId,
       cost: result.settlement.cost,
       payment: result.settlement.payment,
-      createdAt: toLocalISODateTime(now()),
+      createdAt: nextCreatedAt(),
     })
 
     return result
@@ -416,7 +476,7 @@ export const useAppStore = defineStore('app', () => {
       foodId: result.foodId,
       intimacy: result.intimacy,
       balance: 0,
-      createdAt: toLocalISODateTime(now()),
+      createdAt: nextCreatedAt(),
     })
 
     return result
@@ -444,7 +504,7 @@ export const useAppStore = defineStore('app', () => {
       quantity: result.plan.quantity,
       unitCost: result.plan.unitCost,
       totalCost: result.plan.totalCost,
-      createdAt: toLocalISODateTime(now()),
+      createdAt: nextCreatedAt(),
     })
 
     return result
@@ -464,7 +524,7 @@ export const useAppStore = defineStore('app', () => {
         quantity: line.quantity,
         unitCost: line.unitCost,
         totalCost: line.subtotal,
-        createdAt: toLocalISODateTime(now()),
+        createdAt: nextCreatedAt(),
       })
     }
 
@@ -487,7 +547,29 @@ export const useAppStore = defineStore('app', () => {
       date: today.value,
       decorationId: result.decorationId,
       costStars: result.costStars,
-      createdAt: toLocalISODateTime(now()),
+      createdAt: nextCreatedAt(),
+    })
+
+    return result
+  }
+
+  /** 佩戴 / 摘下装饰：同时只戴一件，纯外观 */
+  async function equipDecoration(decorationId: string | null): Promise<DecorationEquipResult> {
+    refreshToday()
+
+    const result = planDecorationEquip({
+      decorationId,
+      owned: projection.value.ownedDecorations,
+      knownIds: DECORATION_IDS,
+    })
+    if (!result.ok) return result
+
+    await appendEvent({
+      id: createId(),
+      kind: 'decorationEquip',
+      date: today.value,
+      decorationId: result.decorationId,
+      createdAt: nextCreatedAt(),
     })
 
     return result
@@ -559,6 +641,7 @@ export const useAppStore = defineStore('app', () => {
     habits.value = snapshot.habits
     settings.value = snapshot.settings
     events.value = snapshot.events
+    syncCreatedCursor(snapshot.events)
     maxStageReached.value = 0
     await persistStageIfNeeded()
   }
@@ -596,6 +679,7 @@ export const useAppStore = defineStore('app', () => {
     buyFood,
     restock,
     buyDecoration,
+    equipDecoration,
     dismissRestockPrompt,
     makeup,
     updatePetName,

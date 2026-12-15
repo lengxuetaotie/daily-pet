@@ -2,14 +2,17 @@
 import { computed } from 'vue'
 
 import type { Mood } from '@/domain/types'
+import PetStageArt from '@/ui/components/PetStageArt.vue'
 
 const props = withDefaults(
   defineProps<{
     mood: Mood
     stageIndex: number
     size?: 'sm' | 'md' | 'lg'
+    /** 当前佩戴的装饰 id */
+    decoration?: string | null
   }>(),
-  { size: 'md' },
+  { size: 'md', decoration: null },
 )
 
 const classes = computed(() => [
@@ -20,17 +23,14 @@ const classes = computed(() => [
 </script>
 
 <template>
-  <div class="pet-avatar" :class="classes" role="img" :aria-label="`宠物外观状态：${mood}`">
+  <div
+    class="pet-avatar"
+    :class="classes"
+    role="img"
+    :aria-label="`宠物外观状态：${mood}${decoration ? '，已佩戴装饰' : ''}`"
+  >
     <span class="pet-avatar__aura" />
-    <span class="pet-avatar__body">
-      <span class="pet-avatar__ear pet-avatar__ear--left" />
-      <span class="pet-avatar__ear pet-avatar__ear--right" />
-      <span class="pet-avatar__eye pet-avatar__eye--left" />
-      <span class="pet-avatar__eye pet-avatar__eye--right" />
-      <span class="pet-avatar__cheek pet-avatar__cheek--left" />
-      <span class="pet-avatar__cheek pet-avatar__cheek--right" />
-      <span class="pet-avatar__mouth" />
-    </span>
+    <PetStageArt class="pet-avatar__art" :stage-index="stageIndex" :mood="mood" :decoration="decoration" />
     <span v-if="stageIndex > 0" class="pet-avatar__badge">{{ stageIndex }}</span>
   </div>
 </template>
@@ -63,85 +63,10 @@ const classes = computed(() => [
   transition: opacity 0.3s ease;
 }
 
-.pet-avatar__body {
+.pet-avatar__art {
   position: relative;
-  display: block;
-  width: 82%;
-  height: 78%;
-  border-radius: 48% 48% 45% 45%;
-  background: linear-gradient(160deg, #a8f0c6, #4cd98d 70%);
-  box-shadow: inset -4px -6px 10px rgba(0, 0, 0, 0.08);
-  transition:
-    filter 0.3s ease,
-    background 0.3s ease;
-}
-
-.pet-avatar__ear {
-  position: absolute;
-  top: -6%;
-  width: 30%;
-  height: 30%;
-  border-radius: 50% 50% 40% 40%;
-  background: inherit;
-}
-
-.pet-avatar__ear--left {
-  left: 4%;
-  transform: rotate(-18deg);
-}
-
-.pet-avatar__ear--right {
-  right: 4%;
-  transform: rotate(18deg);
-}
-
-.pet-avatar__eye {
-  position: absolute;
-  top: 42%;
-  width: 12%;
-  height: 14%;
-  border-radius: 50%;
-  background: #1f3d2c;
-  transition: height 0.3s ease;
-}
-
-.pet-avatar__eye--left {
-  left: 27%;
-}
-
-.pet-avatar__eye--right {
-  right: 27%;
-}
-
-.pet-avatar__cheek {
-  position: absolute;
-  top: 58%;
-  width: 16%;
-  height: 10%;
-  border-radius: 50%;
-  background: rgba(255, 122, 122, 0.45);
-  opacity: 0.9;
-}
-
-.pet-avatar__cheek--left {
-  left: 13%;
-}
-
-.pet-avatar__cheek--right {
-  right: 13%;
-}
-
-.pet-avatar__mouth {
-  position: absolute;
-  top: 58%;
-  left: 50%;
-  width: 24%;
-  height: 12%;
-  border: 2px solid #1f3d2c;
-  border-top: none;
-  border-radius: 0 0 999px 999px;
-  transform: translateX(-50%);
-  transition: all 0.3s ease;
+  width: 92%;
+  height: 92%;
 }
 
 .pet-avatar__badge {
@@ -161,57 +86,13 @@ const classes = computed(() => [
   font-weight: 700;
 }
 
-/* 外观状态：漏卡只改外观，不扣数值 */
-.pet-avatar--normal .pet-avatar__mouth {
-  width: 20%;
-  height: 2px;
-  border: none;
-  border-radius: 999px;
-  background: #1f3d2c;
-}
-
-.pet-avatar--normal .pet-avatar__body {
-  background: linear-gradient(160deg, #b9e8cd, #6fd6a1 70%);
-}
-
-.pet-avatar--down .pet-avatar__body {
-  background: linear-gradient(160deg, #c6ddd1, #8fbfa4 70%);
-  filter: saturate(0.65);
-}
-
-.pet-avatar--down .pet-avatar__mouth {
-  top: 66%;
-  height: 2px;
-  border: none;
-  border-radius: 999px;
-  background: #1f3d2c;
-}
-
+/* 漏卡只影响外观，不扣数值 */
 .pet-avatar--down .pet-avatar__aura {
   opacity: 0.4;
 }
 
-.pet-avatar--sad .pet-avatar__body {
-  background: linear-gradient(160deg, #cfd8d3, #9aa8a0 70%);
-  filter: grayscale(0.75) saturate(0.4);
-}
-
-.pet-avatar--sad .pet-avatar__mouth {
-  top: 66%;
-  width: 22%;
-  height: 10%;
-  border: 2px solid #1f3d2c;
-  border-bottom: none;
-  border-radius: 999px 999px 0 0;
-}
-
 .pet-avatar--sad .pet-avatar__aura {
   opacity: 0.2;
-}
-
-.pet-avatar--sad .pet-avatar__cheek,
-.pet-avatar--down .pet-avatar__cheek {
-  opacity: 0.35;
 }
 
 .pet-avatar--stage-1 .pet-avatar__aura {

@@ -283,3 +283,66 @@ export function planDecorationPurchase(input: {
     costStars: decoration.costStars,
   }
 }
+
+export type EquipBlockReason = 'unknown_decoration' | 'not_owned'
+
+export type DecorationEquipResult =
+  | { ok: true; decorationId: string | null }
+  | { ok: false; reason: EquipBlockReason }
+
+/**
+ * 佩戴 / 摘下装饰：只有已拥有的装饰可佩戴，同时只戴一件（null 表示摘下）。
+ * 纯外观校验，不涉及任何成长数值。
+ */
+export function planDecorationEquip(input: {
+  /** null 表示摘下当前装饰 */
+  decorationId: string | null
+  owned: readonly string[]
+  knownIds: readonly string[]
+}): DecorationEquipResult {
+  if (input.decorationId === null) return { ok: true, decorationId: null }
+  if (!input.knownIds.includes(input.decorationId)) {
+    return { ok: false, reason: 'unknown_decoration' }
+  }
+  if (!input.owned.includes(input.decorationId)) return { ok: false, reason: 'not_owned' }
+  return { ok: true, decorationId: input.decorationId }
+}
+
+/** 特别料理赠送配置：进化（解锁阶段）与累计天数里程碑 */
+export interface FeastGrantConfig {
+  /** 累计打卡天数达到这些值时各赠送一份 */
+  milestoneDays: readonly number[]
+  /** 每解锁一个阶段赠送份数 */
+  perEvolution: number
+  /** 每达成一个里程碑赠送份数 */
+  perMilestone: number
+}
+
+export interface FeastGrantPlan {
+  /** 需要补发的进化赠送份数 */
+  evolution: number
+  /** 需要补发的里程碑赠送份数 */
+  milestone: number
+  /** 已达成里程碑数，供图鉴展示 */
+  milestoneReached: number
+}
+
+/** 按「目标份数 - 已发放份数」计算特别料理补发量，重放不会重复 */
+export function planFeastGrants(input: {
+  reachedStageCount: number
+  totalCheckinDays: number
+  grantedEvolution: number
+  grantedMilestone: number
+  config: FeastGrantConfig
+}): FeastGrantPlan {
+  const { reachedStageCount, totalCheckinDays, grantedEvolution, grantedMilestone, config } = input
+  const milestoneReached = config.milestoneDays.filter((days) => totalCheckinDays >= days).length
+  const evolutionTarget = reachedStageCount * config.perEvolution
+  const milestoneTarget = milestoneReached * config.perMilestone
+
+  return {
+    evolution: Math.max(0, evolutionTarget - grantedEvolution),
+    milestone: Math.max(0, milestoneTarget - grantedMilestone),
+    milestoneReached,
+  }
+}

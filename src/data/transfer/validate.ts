@@ -4,7 +4,7 @@ import { isValidReminderTime, SCHEMA_VERSION } from '@/domain/settings'
 import type { Mood } from '@/domain/types'
 
 import { APP_NAME } from '@/constants/app'
-import { DECORATIONS, FOODS, INVENTORY_LIMIT } from '@/config/commerce'
+import { DECORATION_IDS, FOODS, INVENTORY_LIMIT } from '@/config/commerce'
 import { MAKEUP_CONFIG } from '@/config/makeup'
 
 import {
@@ -29,12 +29,12 @@ const KNOWN_EVENT_KINDS = new Set([
   'foodGrant',
   'decorationPurchase',
   'makeupCardGrant',
+  'decorationEquip',
 ])
 const MOODS = new Set<Mood>(['happy', 'normal', 'down', 'sad'])
 const GRANT_SOURCES = new Set(['onboarding', 'milestone', 'evolution'])
 const FOOD_IDS = new Set(FOODS.map((food) => food.id))
 const FOOD_DAILY_LIMITS = new Map(FOODS.map((food) => [food.id, food.dailyLimit]))
-const DECORATION_IDS = new Set(DECORATIONS.map((decoration) => decoration.id))
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -151,6 +151,7 @@ function validateEvents(value: unknown, habitIds: Set<string>, errors: string[])
   const purchasePerDay = new Map<string, number>()
   let inventoryTotal = 0
   let makeupCards = 0
+  const ownedDecorations = new Set<string>()
 
   value.forEach((event, index) => {
     if (!isRecord(event)) {
@@ -246,10 +247,24 @@ function validateEvents(value: unknown, habitIds: Set<string>, errors: string[])
         break
       }
       case 'decorationPurchase': {
-        if (!isNonEmptyString(event.decorationId) || !DECORATION_IDS.has(event.decorationId)) {
+        if (!isNonEmptyString(event.decorationId) || !DECORATION_IDS.includes(event.decorationId)) {
           errors.push(`events[${index}] 引用了未知装饰`)
+          break
         }
         if (!isCount(event.costStars)) errors.push(`events[${index}].costStars 非法`)
+        ownedDecorations.add(event.decorationId)
+        break
+      }
+      case 'decorationEquip': {
+        const decorationId = event.decorationId
+        if (decorationId === null) break
+        if (!isNonEmptyString(decorationId) || !DECORATION_IDS.includes(decorationId)) {
+          errors.push(`events[${index}] 引用了未知装饰`)
+          break
+        }
+        if (!ownedDecorations.has(decorationId)) {
+          errors.push(`events[${index}] 佩戴了未拥有的装饰`)
+        }
         break
       }
       case 'makeup': {

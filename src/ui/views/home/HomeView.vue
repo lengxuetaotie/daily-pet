@@ -176,7 +176,12 @@ async function handleCheck(habitId: string) {
     </header>
 
     <button class="hero-card" type="button" @click="router.push(ROUTE_PATHS.pet)">
-      <PetAvatar :mood="projection.mood" :stage-index="projection.stageIndex" size="sm" />
+      <PetAvatar
+        :mood="projection.mood"
+        :stage-index="projection.stageIndex"
+        :decoration="projection.equippedDecoration"
+        size="sm"
+      />
       <span class="hero-card__main">
         <span class="hero-card__name">{{ petName }}</span>
         <span class="hero-card__meta">{{ MOOD_LABELS[projection.mood] }} · {{ stageText }}</span>

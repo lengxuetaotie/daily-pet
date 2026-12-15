@@ -270,6 +270,89 @@ describe('useAppStore', () => {
     expect(reopened.projection.makeupCards).toBe(0)
   })
 
+  it('装饰可佩戴 / 摘下，同时只戴一件且不影响数值，重开保留状态', async () => {
+    const store = freshStore()
+    await store.init()
+
+    await appRepo.appendEvent({
+      id: 'star-equip',
+      kind: 'star',
+      date: store.today,
+      stars: 20,
+      reason: 'days100',
+      createdAt: '2026-12-15T10:00:00+08:00',
+    })
+    await store.init(true)
+
+    expect(await store.equipDecoration('scarf')).toEqual({ ok: false, reason: 'not_owned' })
+    expect(await store.equipDecoration('unknown')).toEqual({
+      ok: false,
+      reason: 'unknown_decoration',
+    })
+
+    expect((await store.buyDecoration('scarf')).ok).toBe(true)
+    expect((await store.buyDecoration('straw-hat')).ok).toBe(true)
+    const intimacyBefore = store.projection.intimacy
+    const balanceBefore = store.projection.balance
+
+    expect(await store.equipDecoration('scarf')).toEqual({ ok: true, decorationId: 'scarf' })
+    expect(store.projection.equippedDecoration).toBe('scarf')
+    expect(store.projection.intimacy).toBe(intimacyBefore)
+    expect(store.projection.balance).toBe(balanceBefore)
+
+    // 切换佩戴：同时只戴一件
+    expect(await store.equipDecoration('straw-hat')).toEqual({
+      ok: true,
+      decorationId: 'straw-hat',
+    })
+    expect(store.projection.equippedDecoration).toBe('straw-hat')
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.projection.equippedDecoration).toBe('straw-hat')
+    expect([...reopened.projection.ownedDecorations].sort()).toEqual(['scarf', 'straw-hat'])
+
+    expect(await reopened.equipDecoration(null)).toEqual({ ok: true, decorationId: null })
+    expect(reopened.projection.equippedDecoration).toBeNull()
+  })
+
+  it('进化与里程碑赠送特别料理，按差额补发且重开不重复', async () => {
+    clockAt(7)
+    const store = freshStore()
+    await store.init()
+
+    for (let day = 1; day <= 7; day += 1) {
+      const date = `2026-12-${String(day).padStart(2, '0')}`
+      await appRepo.appendEvent({
+        id: `feast-checkin-${day}`,
+        kind: 'checkin',
+        date,
+        habitId: 'seed-habit',
+        intimacy: 25,
+        balance: 25,
+        createdAt: `${date}T09:00:00+08:00`,
+        source: 'manual',
+      })
+    }
+
+    await store.init(true)
+    expect(store.projection.totalCheckinDays).toBe(7)
+    expect(store.projection.reachedStageCount).toBe(1)
+    expect(store.projection.inventoryQuantities).toMatchObject({ feast: 2 })
+
+    const grants = () =>
+      store.events.filter((event) => event.kind === 'foodGrant' && event.foodId === 'feast')
+    expect(grants()).toHaveLength(2)
+    expect(grants().map((event) => event.kind === 'foodGrant' && event.source)).toEqual([
+      'evolution',
+      'milestone',
+    ])
+
+    await store.init(true)
+    expect(grants()).toHaveLength(2)
+    expect(store.projection.inventoryQuantities).toMatchObject({ feast: 2 })
+  })
+
   it('装饰只用星星兑换，重复购买会被拒绝，重开保留拥有状态', async () => {
     const store = freshStore()
     await store.init()

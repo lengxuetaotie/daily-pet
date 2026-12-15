@@ -28,3 +28,11 @@ export const MOOD_HINTS: Record<Mood, string> = {
 }
 
 export const STAGE_LABELS = ['初识', '熟悉', '亲密', '羁绊'] as const
+
+/** 四阶段形态文案：只描述外观，不参与阶段与数值规则 */
+export const STAGE_FORMS = [
+  { name: '幼崽团子', summary: '圆滚滚的蛋形小家伙，刚认识你。' },
+  { name: '小猫团子', summary: '耳朵立起来，尾巴会跟着打卡摇一摇。' },
+  { name: '大猫团子', summary: '身形舒展，胸前多了一圈软软的白毛。' },
+  { name: '灵猫团子', summary: '王冠耳与星之光环，长久陪伴的形态。' },
+] as const

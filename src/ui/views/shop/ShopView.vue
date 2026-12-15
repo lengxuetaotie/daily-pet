@@ -57,6 +57,7 @@ const decorationCards = computed(() =>
   DECORATIONS.map((decoration) => ({
     ...decoration,
     owned: ownedSet.value.has(decoration.id),
+    equipped: projection.value.equippedDecoration === decoration.id,
     canBuy: !ownedSet.value.has(decoration.id) && projection.value.stars >= decoration.costStars,
   })),
 )
@@ -105,6 +106,22 @@ async function handleBuyDecoration(decorationId: string) {
       return
     }
     show(`已拥有 ${result.decorationName} · -${result.costStars} 星`)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleEquip(decorationId: string) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const isEquipped = projection.value.equippedDecoration === decorationId
+    const result = await app.equipDecoration(isEquipped ? null : decorationId)
+    if (!result.ok) {
+      show(isEquipped ? '摘下失败，请重试' : '佩戴失败，请重试', 'error')
+      return
+    }
+    show(isEquipped ? '已摘下装饰' : '已佩戴装饰，只改外观')
   } finally {
     busy.value = false
   }
@@ -221,11 +238,24 @@ async function handleBuyDecoration(decorationId: string) {
         <li v-for="decoration in decorationCards" :key="decoration.id" class="deco-card">
           <span class="deco-card__icon"><van-icon :name="decoration.icon" /></span>
           <div class="deco-card__main">
-            <p class="deco-card__name">{{ decoration.name }}</p>
+            <p class="deco-card__name">
+              {{ decoration.name }}
+              <span v-if="decoration.equipped" class="deco-card__equipped">佩戴中</span>
+            </p>
             <p class="deco-card__desc">{{ decoration.description }}</p>
           </div>
           <div class="deco-card__actions">
-            <span v-if="decoration.owned" class="deco-card__owned">已拥有</span>
+            <van-button
+              v-if="decoration.owned"
+              size="small"
+              round
+              :plain="!decoration.equipped"
+              :type="decoration.equipped ? 'default' : 'primary'"
+              :disabled="busy"
+              @click="handleEquip(decoration.id)"
+            >
+              {{ decoration.equipped ? '摘下' : '佩戴' }}
+            </van-button>
             <van-button
               v-else
               size="small"
@@ -449,10 +479,13 @@ async function handleBuyDecoration(decorationId: string) {
   flex: none;
 }
 
-.deco-card__owned {
-  color: #e09a2d;
-  font-size: 12px;
-  font-weight: 600;
+.deco-card__equipped {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #07c160;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 500;
 }
 
 .shop-footer {

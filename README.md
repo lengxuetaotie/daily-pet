@@ -17,12 +17,20 @@
 | 页面 | 能力                                                                                                              |
 | ---- | ----------------------------------------------------------------------------------------------------------------- |
 | 今日 | 创建/编辑习惯（上限 3）、逐个打卡、每日结算与可解释得分明细、打卡成功反馈、库存有粮时原地喂完、库存为空时的单次补货提示、漏卡提示条补签 |
-| 养成 | 宠物外观（漏卡黯淡、不回退数值）、累计天数 + 亲密度双门槛进度、3/10/30/100 天阶段节点、商城入口与已拥有装饰         |
-| 商城 | 一键补货（按今日剩余喂养次数自动组合）、四种食物兑换与限购 / 解锁提示、库存汇总、3 个基础装饰（星星购买）           |
+| 养成 | 四阶段可见形态（SVG 占位可替换）、双门槛进度、3/10/30/100 天节点、已佩戴装饰、图鉴与商城入口        |
+| 图鉴 | 四阶段形态（已解锁/未解锁）、装饰收集与佩戴切换、进化与里程碑赠送的特别料理                            |
+| 商城 | 一键补货（按今日剩余喂养次数自动组合）、四种食物兑换与限购 / 解锁提示、库存汇总、3 个基础装饰（星星购买、可佩戴） |
 | 数据 | 累计/当前/最长连续天数、本月打卡、累计次数与亲密度、月历热力（漏卡日期可点击补签）                                 |
 | 我的 | 宠物改名、习惯管理（编辑/归档）、提醒开关与时间（仅存配置）、JSON 导出/导入（校验和 + 预览 + 自动备份）、版本信息 |
 
-商城是养成页的子页（`/shop`，进入后隐藏底部 Tab）。食物与装饰价格、星星产出集中在 `src/config/commerce.ts`，补签规则集中在 `src/config/makeup.ts`，domain 层只做规则计算。
+商城与图鉴都是养成页的子页（`/shop`、`/codex`，进入后隐藏底部 Tab，不新增底部 Tab）。食物与装饰价格、星星产出集中在 `src/config/commerce.ts`，补签规则集中在 `src/config/makeup.ts`，domain 层只做规则计算。
+
+## 养成表现层（V1.2）
+
+- **四阶段形态**：`PetStageArt.vue` 用可整体替换的 SVG 占位区分蛋形幼崽、小猫、大猫、灵猫四种轮廓，仅随 `stageIndex` 变化，不参与任何数值或阶段判定；漏卡心情仍只影响表情与饱和度。
+- **图鉴**：养成页「查看图鉴」进入 `/codex`，展示 4 个阶段形态（未解锁置灰并标注条件）、3 个装饰（拥有/佩戴状态）、特别料理收集进度与里程碑。
+- **装饰佩戴**：`decorationEquip` 事件记录佩戴（`null` 为摘下），投影取最后一条，因此同时只戴一件；图鉴与商城都可佩戴/摘下，宠物形象实时显示围巾、草帽或星星挂饰。纯外观，不改天数、亲密度、积分与阶段。
+- **特别料理来源**：只在进化与里程碑时赠送，按「已达成 - 已发放」幂等补发——每解锁一个阶段赠 1 份，累计打卡 7 / 30 / 100 天各赠 1 份（配置在 `FEAST_GRANTS`）。
 
 ## 目录结构
 
@@ -40,10 +48,10 @@
 │   │   ├── types.ts             # LocalDate / AppEvent / Settings 等数据契约
 │   │   ├── economy.ts           # ECONOMY 常量、得分明细与打卡积分
 │   │   ├── checkin.ts           # 打卡结算（增量补齐，不重复发分）
-│   │   ├── commerce.ts          # 食物 / 装饰兑换、一键补货、星星奖励纯函数
 │   │   ├── inventory.ts         # 库存批次先进先出投影
 │   │   ├── makeup.ts            # 补签结算、漏卡日期、补签卡发放规则
 │   │   ├── projection.ts        # 事件流 → 天数/连续/积分/亲密度/阶段/心情/库存/装饰/补签卡
+│   │   ├── commerce.ts          # 兑换、补货、星星奖励、装饰佩戴、特别料理赠送规则
 │   │   ├── streak.ts            # 自然连续与累计天数
 │   │   ├── growth.ts            # 天数 + 亲密度双门槛阶段判定
 │   │   ├── appearance.ts        # 漏卡 → 外观状态（不改数值）
@@ -66,9 +74,9 @@
 │   │   └── useBootstrap.ts      # 启动流程
 │   ├── ui
 │   │   ├── composables          # useToday / useFeedback
-│   │   ├── components           # PetAvatar / HabitListItem / MakeupPopup / MonthHeatmap ...
+│   │   ├── components           # PetAvatar / PetStageArt / MakeupPopup / MonthHeatmap ...
 │   │   ├── layout/TabBar.vue
-│   │   └── views/{home,pet,shop,stats,settings}/
+│   │   └── views/{home,pet,shop,codex,stats,settings}/
 │   ├── config
 │   │   ├── commerce.ts          # 食物 / 装饰定价、星星奖励、库存上限
 │   │   └── makeup.ts            # 补签卡获取、积分补签价格、每月上限
@@ -139,7 +147,7 @@ pnpm preview
 ## 数据与备份
 
 - 唯一事实来源是 `events` 事件表（append-only），亲密度、余额、阶段、连续天数、库存、装饰与补签卡均实时投影计算，重开应用结果一致。
-- 事件类型：`checkin` / `feed` / `foodPurchase` / `foodGrant` / `decorationPurchase` / `makeup` / `makeupCardGrant` / `star` / `appearanceSeen`；导入校验会检查食物 id、每日限购、库存上限、装饰 id、补签月度上限与补签卡余额。
+- 事件类型：`checkin` / `feed` / `foodPurchase` / `foodGrant` / `decorationPurchase` / `decorationEquip` / `makeup` / `makeupCardGrant` / `star` / `appearanceSeen`；导入校验会检查食物 id、每日限购、库存上限、装饰 id 与佩戴归属、补签月度上限与补签卡余额。
 - 导出只包含原始事实 + `checksum` + `schemaVersion`；导入前做结构校验、校验和校验、影响预览，用户确认后在事务内覆盖并自动备份（最多保留 3 份）。
 - 提醒目前只持久化 `reminderEnabled` / `reminderTime`，通知能力在 M2 原生外壳接入。
 

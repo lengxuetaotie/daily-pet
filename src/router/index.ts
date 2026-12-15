@@ -28,6 +28,12 @@ const router = createRouter({
       meta: { title: '商城', hideTabBar: true },
     },
     {
+      path: ROUTE_PATHS.codex,
+      name: 'codex',
+      component: () => import('@/ui/views/codex/CodexView.vue'),
+      meta: { title: '图鉴', hideTabBar: true },
+    },
+    {
       path: ROUTE_PATHS.stats,
       name: 'stats',
       component: () => import('@/ui/views/stats/StatsView.vue'),

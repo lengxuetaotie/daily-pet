@@ -99,6 +99,20 @@ export function makeDecorationPurchase(
   }
 }
 
+export function makeDecorationEquip(
+  id: string,
+  date: string,
+  decorationId: string | null,
+): AppEvent {
+  return {
+    id,
+    kind: 'decorationEquip',
+    date,
+    decorationId,
+    createdAt: `${date}T13:30:00+08:00`,
+  }
+}
+
 export function makeMakeup(
   id: string,
   date: string,
