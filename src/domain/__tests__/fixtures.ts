@@ -99,14 +99,31 @@ export function makeDecorationPurchase(
   }
 }
 
-export function makeMakeup(id: string, date: string, cost = 40): AppEvent {
+export function makeMakeup(
+  id: string,
+  date: string,
+  cost = 40,
+  payment?: 'card' | 'points',
+): AppEvent {
   return {
     id,
     kind: 'makeup',
     date,
     habitId: 'habit-1',
     cost,
+    ...(payment ? { payment } : {}),
     createdAt: `${date}T12:00:00+08:00`,
+  }
+}
+
+export function makeCardGrant(id: string, date: string, quantity = 1): AppEvent {
+  return {
+    id,
+    kind: 'makeupCardGrant',
+    date,
+    quantity,
+    source: 'milestone',
+    createdAt: `${date}T08:00:00+08:00`,
   }
 }
 

@@ -256,4 +256,68 @@ describe('prepareImport', () => {
       expect(overflowResult.errors.some((error) => error.includes('库存超过上限'))).toBe(true)
     }
   })
+
+  it('接受补签卡发放与卡片补签，拒绝无卡补签与超月度上限', async () => {
+    const accepted = await makeRaw(
+      makeData([
+        checkin('c1', '2026-12-14'),
+        {
+          id: 'g1',
+          kind: 'makeupCardGrant',
+          date: '2026-12-01',
+          quantity: 1,
+          source: 'milestone',
+          createdAt: '2026-12-01T08:00:00+08:00',
+        },
+        {
+          id: 'm1',
+          kind: 'makeup',
+          date: '2026-12-12',
+          habitId: 'habit-1',
+          cost: 0,
+          payment: 'card',
+          createdAt: '2026-12-15T09:00:00+08:00',
+        },
+      ]),
+    )
+    expect((await prepareImport(accepted, '2026-12-15')).ok).toBe(true)
+
+    const withoutCard = await makeRaw(
+      makeData([
+        {
+          id: 'm1',
+          kind: 'makeup',
+          date: '2026-12-12',
+          habitId: 'habit-1',
+          cost: 0,
+          payment: 'card',
+          createdAt: '2026-12-15T09:00:00+08:00',
+        },
+      ]),
+    )
+    const noCardResult = await prepareImport(withoutCard, '2026-12-15')
+    expect(noCardResult.ok).toBe(false)
+    if (!noCardResult.ok) {
+      expect(noCardResult.errors.some((error) => error.includes('不存在的补签卡'))).toBe(true)
+    }
+
+    const overLimit = await makeRaw(
+      makeData(
+        [12, 13, 14].map((day) => ({
+          id: `m${day}`,
+          kind: 'makeup' as const,
+          date: `2026-12-${day}`,
+          habitId: 'habit-1',
+          cost: 40,
+          payment: 'points' as const,
+          createdAt: `2026-12-15T09:0${day}:00+08:00`,
+        })),
+      ),
+    )
+    const overLimitResult = await prepareImport(overLimit, '2026-12-15')
+    expect(overLimitResult.ok).toBe(false)
+    if (!overLimitResult.ok) {
+      expect(overLimitResult.errors.some((error) => error.includes('补签次数超过上限'))).toBe(true)
+    }
+  })
 })

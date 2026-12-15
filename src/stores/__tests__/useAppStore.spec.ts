@@ -222,6 +222,54 @@ describe('useAppStore', () => {
     expect(reopened.shouldPromptRestock).toBe(true)
   })
 
+  it('里程碑赠送补签卡，补签只加天数不改亲密度与连续，每月守 2 天上限', async () => {
+    clockAt(1)
+    const store = freshStore()
+    await store.init()
+    const added = await store.addHabit({ name: '早睡', icon: 'clock-o', color: '#07c160' })
+    if (!added.ok) return
+
+    for (let day = 1; day <= 7; day += 1) {
+      clockAt(day)
+      store.refreshToday()
+      await store.checkin(added.habit.id)
+    }
+
+    expect(store.projection.makeupCards).toBe(1)
+    const intimacyBefore = store.projection.intimacy
+    const balanceBefore = store.projection.balance
+
+    clockAt(10)
+    store.refreshToday()
+    expect(store.makeupCandidates).toEqual(['2026-12-09', '2026-12-08'])
+
+    const byCard = await store.makeup('2026-12-09', 'card')
+    expect(byCard.ok).toBe(true)
+    expect(store.projection.makeupCards).toBe(0)
+    expect(store.projection.totalCheckinDays).toBe(8)
+    expect(store.projection.intimacy).toBe(intimacyBefore)
+    expect(store.projection.balance).toBe(balanceBefore)
+    expect(store.projection.currentStreak).toBe(0)
+
+    const byPoints = await store.makeup('2026-12-08', 'points')
+    expect(byPoints.ok).toBe(true)
+    expect(store.projection.balance).toBe(balanceBefore - 40)
+    expect(store.projection.makeupUsedThisMonth).toBe(2)
+
+    clockAt(11)
+    store.refreshToday()
+    expect(await store.makeup('2026-12-10', 'points')).toEqual({
+      ok: false,
+      reason: 'monthly_limit_reached',
+    })
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.projection.totalCheckinDays).toBe(9)
+    expect(reopened.projection.makeupUsedThisMonth).toBe(2)
+    expect(reopened.projection.makeupCards).toBe(0)
+  })
+
   it('装饰只用星星兑换，重复购买会被拒绝，重开保留拥有状态', async () => {
     const store = freshStore()
     await store.init()

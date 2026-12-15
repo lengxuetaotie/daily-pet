@@ -1,7 +1,9 @@
 import { resolveMood } from './appearance'
+import { monthKeyOf } from './calendar'
 import { buildScoreBreakdown, ECONOMY, type ScoreBreakdown } from './economy'
 import { listActiveHabits } from './habits'
 import { projectInventory, type InventoryBatch } from './inventory'
+import { countMakeupCards } from './makeup'
 import {
   calcCurrentStreak,
   calcLongestStreak,
@@ -60,6 +62,12 @@ export interface AppProjection {
   todayPurchases: Record<string, number>
   /** 已拥有的装饰 id */
   ownedDecorations: string[]
+  /** 可用的补签卡 */
+  makeupCards: number
+  /** 本月（按被补日期归属）已补签天数 */
+  makeupUsedThisMonth: number
+  /** 各月已补签天数，key 为 YYYY-MM */
+  makeupUsedByMonth: Record<string, number>
 }
 
 export interface ProjectionInput {
@@ -113,6 +121,7 @@ export function projectAppState(input: ProjectionInput): AppProjection {
   let fedCountToday = 0
   const todayPurchases: Record<string, number> = {}
   const ownedDecorations = new Set<string>()
+  const makeupUsedByMonth: Record<string, number> = {}
 
   for (const event of events) {
     switch (event.kind) {
@@ -128,6 +137,10 @@ export function projectAppState(input: ProjectionInput): AppProjection {
         break
       case 'makeup':
         balance -= event.cost
+        makeupUsedByMonth[monthKeyOf(event.date)] =
+          (makeupUsedByMonth[monthKeyOf(event.date)] ?? 0) + 1
+        break
+      case 'makeupCardGrant':
         break
       case 'star':
         stars += event.stars
@@ -217,5 +230,8 @@ export function projectAppState(input: ProjectionInput): AppProjection {
     fedCountToday,
     todayPurchases,
     ownedDecorations: [...ownedDecorations],
+    makeupCards: countMakeupCards(events).available,
+    makeupUsedThisMonth: makeupUsedByMonth[monthKeyOf(today)] ?? 0,
+    makeupUsedByMonth,
   }
 }

@@ -99,6 +99,17 @@ export type AppEvent =
       habitId: string
       /** 正数，结算时从 balance 扣；intimacy 不增 */
       cost: number
+      /** card=消耗补签卡（cost 为 0），points=积分补签；旧数据缺省按积分补签回放 */
+      payment?: 'card' | 'points'
+      createdAt: ISODateTime
+    }
+  | {
+      id: string
+      kind: 'makeupCardGrant'
+      date: LocalDate
+      quantity: number
+      /** 当前仅里程碑赠送；后续促销等来源可扩展 */
+      source: 'milestone'
       createdAt: ISODateTime
     }
   | {

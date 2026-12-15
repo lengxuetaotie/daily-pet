@@ -35,6 +35,7 @@ const KNOWN_KINDS = new Set<AppEvent['kind']>([
   'foodPurchase',
   'foodGrant',
   'decorationPurchase',
+  'makeupCardGrant',
 ])
 
 function keepKnownEvents(events: readonly AppEvent[]): AppEvent[] {

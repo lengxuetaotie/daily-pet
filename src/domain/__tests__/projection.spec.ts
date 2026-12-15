@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { projectAppState } from '@/domain/projection'
 
 import {
+  makeCardGrant,
   makeCheckin,
   makeDecorationPurchase,
   makeFeed,
@@ -167,5 +168,25 @@ describe('projectAppState', () => {
     expect(projection.ownedDecorations).toEqual(['scarf'])
     expect(projection.inventoryTotal).toBe(2)
     expect(projection.intimacy).toBe(25)
+  })
+
+  it('补签卡与按月补签次数进入投影', () => {
+    const events = [
+      makeCardGrant('g1', '2026-11-01', 2),
+      makeMakeup('m1', '2026-11-10', 40, 'points'),
+      makeMakeup('m2', '2026-12-05', 0, 'card'),
+      makeMakeup('m3', '2026-12-06', 40, 'points'),
+    ]
+
+    const projection = projectAppState({ events, habits, today: '2026-12-15' })
+
+    expect(projection.makeupCards).toBe(1)
+    expect(projection.makeupUsedThisMonth).toBe(2)
+    expect(projection.makeupUsedByMonth).toEqual({ '2026-11': 1, '2026-12': 2 })
+    expect(projection.balance).toBe(-80)
+    // 补签只增加累计天数，不产生亲密度与连续
+    expect(projection.totalCheckinDays).toBe(3)
+    expect(projection.intimacy).toBe(0)
+    expect(projection.currentStreak).toBe(0)
   })
 })

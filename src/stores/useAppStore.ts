@@ -24,9 +24,18 @@ import {
 } from '@/domain/commerce'
 import { ECONOMY } from '@/domain/economy'
 import { canAddHabit, isValidHabitName, nextHabitOrder, normalizeHabitName } from '@/domain/habits'
+import {
+  countMakeupCards,
+  listMissedDates,
+  planMakeupCardGrant,
+  settleMakeup,
+  type MakeupPayment,
+  type MakeupSettlementResult,
+} from '@/domain/makeup'
 import { projectAppState } from '@/domain/projection'
 import { createDefaultSettings, isValidReminderTime } from '@/domain/settings'
 import { buildMonthHeatmap, type MonthHeatmap } from '@/domain/stats'
+import { collectManualCheckinDates } from '@/domain/streak'
 import type { AppEvent, Habit, LocalDate, PetState, Settings, StarReason } from '@/domain/types'
 import { createId, now, todayKey } from '@/platform'
 
@@ -38,6 +47,7 @@ import {
   findDecoration,
   findFood,
 } from '@/config/commerce'
+import { MAKEUP_CONFIG } from '@/config/makeup'
 
 export type { ImportPlan, ImportPlanResult } from '@/data/transfer/importPlan'
 
@@ -120,6 +130,19 @@ export const useAppStore = defineStore('app', () => {
     }),
   )
 
+  /** 可补签的漏卡日期（最近在前），用于月历与漏卡提示条 */
+  const makeupCandidates = computed(() =>
+    listMissedDates({
+      events: events.value,
+      today: today.value,
+      maxBackfillDays: MAKEUP_CONFIG.maxBackfillDays,
+    }),
+  )
+
+  const makeupLeftThisMonth = computed(() =>
+    Math.max(0, MAKEUP_CONFIG.monthlyLimit - projection.value.makeupUsedThisMonth),
+  )
+
   async function ensureDeviceId(): Promise<string> {
     const existing = await appRepo.getMeta<string>(META_KEYS.deviceId)
     if (existing) return existing
@@ -199,6 +222,27 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
+  /** 累计真实打卡每满 7 天补发 1 张补签卡；幂等，重开不会重复发 */
+  async function grantMakeupCards(): Promise<void> {
+    const manualDays = collectManualCheckinDates(events.value).size
+    const granted = countMakeupCards(events.value).granted
+    const quantity = planMakeupCardGrant({
+      manualCheckinDays: manualDays,
+      granted,
+      config: MAKEUP_CONFIG,
+    })
+    if (quantity <= 0) return
+
+    await appendEvent({
+      id: createId(),
+      kind: 'makeupCardGrant',
+      date: today.value,
+      quantity,
+      source: 'milestone',
+      createdAt: toLocalISODateTime(now()),
+    })
+  }
+
   async function init(force = false): Promise<void> {
     if (loading.value || (ready.value && !force)) return
 
@@ -217,6 +261,7 @@ export const useAppStore = defineStore('app', () => {
 
       await persistStageIfNeeded()
       await ensureOnboardingGrant()
+      await grantMakeupCards()
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : '数据加载失败'
       throw cause
@@ -312,11 +357,44 @@ export const useAppStore = defineStore('app', () => {
       events.value = [...events.value, event]
       await persistStageIfNeeded()
       await grantStarRewards()
+      await grantMakeupCards()
     } finally {
       pendingHabitId.value = null
     }
 
     return { ok: true, settlement }
+  }
+
+  /**
+   * 补签：优先用补签卡，其次积分；只增加累计天数，不写 checkin、不计连续。
+   * 每月额度按被补日期所在月计算，卡片与积分共用。
+   */
+  async function makeup(date: LocalDate, payment: MakeupPayment): Promise<MakeupSettlementResult> {
+    refreshToday()
+
+    const habitId = activeHabits.value[0]?.id ?? habits.value[0]?.id ?? null
+    const result = settleMakeup({
+      date,
+      today: today.value,
+      habitId,
+      payment,
+      events: events.value,
+      balance: projection.value.balance,
+      config: MAKEUP_CONFIG,
+    })
+    if (!result.ok) return result
+
+    await appendEvent({
+      id: createId(),
+      kind: 'makeup',
+      date: result.settlement.date,
+      habitId: result.settlement.habitId,
+      cost: result.settlement.cost,
+      payment: result.settlement.payment,
+      createdAt: toLocalISODateTime(now()),
+    })
+
+    return result
   }
 
   /** 今日页原地喂养：不传 foodId 时自动消耗最老批次 */
@@ -506,6 +584,8 @@ export const useAppStore = defineStore('app', () => {
     feeding,
     shouldPromptRestock,
     restockPlan,
+    makeupCandidates,
+    makeupLeftThisMonth,
     init,
     refreshToday,
     addHabit,
@@ -517,6 +597,7 @@ export const useAppStore = defineStore('app', () => {
     restock,
     buyDecoration,
     dismissRestockPrompt,
+    makeup,
     updatePetName,
     updateSettings,
     exportSnapshot,

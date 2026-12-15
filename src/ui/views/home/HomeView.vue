@@ -3,10 +3,13 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import type { Habit } from '@/domain/types'
+import { monthKeyOf } from '@/domain/calendar'
 import { FOODS } from '@/config/commerce'
+import { MAKEUP_CONFIG } from '@/config/makeup'
 import { useAppStore } from '@/stores/useAppStore'
 import HabitEditorPopup, { type HabitDraft } from '@/ui/components/HabitEditorPopup.vue'
 import HabitListItem from '@/ui/components/HabitListItem.vue'
+import MakeupPopup from '@/ui/components/MakeupPopup.vue'
 import PetAvatar from '@/ui/components/PetAvatar.vue'
 import ScoreBreakdownList from '@/ui/components/ScoreBreakdownList.vue'
 import SectionCard from '@/ui/components/SectionCard.vue'
@@ -61,6 +64,38 @@ const feedButtonLabel = computed(() => {
 const restockDismissedToday = computed(
   () => app.settings.restockPromptDismissedDate === app.today,
 )
+
+const makeupVisible = ref(false)
+const missedDates = computed(() =>
+  app.makeupCandidates.filter(
+    (date) =>
+      (projection.value.makeupUsedByMonth[monthKeyOf(date)] ?? 0) < MAKEUP_CONFIG.monthlyLimit,
+  ),
+)
+
+const MAKEUP_ERRORS: Record<string, string> = {
+  not_past: '只能补签过去的日期',
+  too_old: `最多补签 ${MAKEUP_CONFIG.maxBackfillDays} 天内的日期`,
+  already_checked: '这一天已有记录',
+  monthly_limit_reached: `该月最多补签 ${MAKEUP_CONFIG.monthlyLimit} 天`,
+  no_cards: '补签卡不足，可用积分补签',
+  insufficient_points: '积分不够，先去打卡',
+  no_habit: '先创建一个习惯再补签',
+}
+
+async function handleMakeup(date: string, payment: 'card' | 'points') {
+  const result = await app.makeup(date, payment)
+  if (!result.ok) {
+    show(MAKEUP_ERRORS[result.reason] ?? '补签失败，请重试', 'error')
+    return
+  }
+  makeupVisible.value = false
+  show(
+    payment === 'card'
+      ? `已用补签卡补回 ${date}，累计天数 +1`
+      : `已花 ${result.settlement.cost} 积分补回 ${date}`,
+  )
+}
 
 function goShop() {
   void router.push(ROUTE_PATHS.shop)
@@ -152,6 +187,27 @@ async function handleCheck(habitId: string) {
       <van-icon name="arrow" class="hero-card__arrow" />
     </button>
 
+    <SectionCard
+      v-if="missedDates.length > 0"
+      title="漏卡补救"
+      :subtitle="`最近有 ${missedDates.length} 天没有打卡记录`"
+    >
+      <div class="makeup-banner">
+        <div class="makeup-banner__main">
+          <span class="makeup-banner__text">
+            补签只增加累计天数，不计入连续，也不改变亲密度。
+          </span>
+          <span class="makeup-banner__meta">
+            补签卡 {{ projection.makeupCards }} 张 · 本月还可补
+            {{ app.makeupLeftThisMonth }} 天
+          </span>
+        </div>
+        <van-button size="small" type="warning" round @click="makeupVisible = true">
+          去补签
+        </van-button>
+      </div>
+    </SectionCard>
+
     <SectionCard title="今日打卡" subtitle="每天结算一次，单日上限 35 分">
       <template #extra>
         <span class="progress-chip">
@@ -239,6 +295,15 @@ async function handleCheck(habitId: string) {
     </SectionCard>
 
     <HabitEditorPopup v-model:show="editorVisible" :habit="editingHabit" @submit="handleSubmit" />
+
+    <MakeupPopup
+      v-model:show="makeupVisible"
+      :dates="missedDates"
+      :cards="projection.makeupCards"
+      :balance="projection.balance"
+      :used-by-month="projection.makeupUsedByMonth"
+      @submit="handleMakeup"
+    />
   </section>
 </template>
 
@@ -370,5 +435,30 @@ async function handleCheck(habitId: string) {
   color: #969799;
   font: inherit;
   font-size: 12px;
+}
+
+.makeup-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.makeup-banner__main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.makeup-banner__text {
+  color: #646566;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.makeup-banner__meta {
+  color: #969799;
+  font-size: 11px;
 }
 </style>

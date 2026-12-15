@@ -5,6 +5,7 @@ import type { Mood } from '@/domain/types'
 
 import { APP_NAME } from '@/constants/app'
 import { DECORATIONS, FOODS, INVENTORY_LIMIT } from '@/config/commerce'
+import { MAKEUP_CONFIG } from '@/config/makeup'
 
 import {
   SNAPSHOT_FORMAT,
@@ -27,6 +28,7 @@ const KNOWN_EVENT_KINDS = new Set([
   'foodPurchase',
   'foodGrant',
   'decorationPurchase',
+  'makeupCardGrant',
 ])
 const MOODS = new Set<Mood>(['happy', 'normal', 'down', 'sad'])
 const GRANT_SOURCES = new Set(['onboarding', 'milestone', 'evolution'])
@@ -148,6 +150,7 @@ function validateEvents(value: unknown, habitIds: Set<string>, errors: string[])
   const makeupPerMonth = new Map<string, number>()
   const purchasePerDay = new Map<string, number>()
   let inventoryTotal = 0
+  let makeupCards = 0
 
   value.forEach((event, index) => {
     if (!isRecord(event)) {
@@ -254,10 +257,31 @@ function validateEvents(value: unknown, habitIds: Set<string>, errors: string[])
           errors.push(`events[${index}] 引用了不存在的习惯`)
         }
         if (!isCount(event.cost)) errors.push(`events[${index}].cost 非法`)
+        if (event.payment !== undefined && event.payment !== 'card' && event.payment !== 'points') {
+          errors.push(`events[${index}].payment 非法`)
+        }
+        if (event.payment === 'card') {
+          if (event.cost !== 0) errors.push(`events[${index}] 补签卡补签不应消耗积分`)
+          if (makeupCards <= 0) {
+            errors.push(`events[${index}] 使用了不存在的补签卡`)
+          } else {
+            makeupCards -= 1
+          }
+        }
         const month = event.date.slice(0, 7)
         const count = (makeupPerMonth.get(month) ?? 0) + 1
         makeupPerMonth.set(month, count)
-        if (count > 2) errors.push(`${month} 的补签次数超过上限 2 次`)
+        if (count > MAKEUP_CONFIG.monthlyLimit) {
+          errors.push(`${month} 的补签次数超过上限 ${MAKEUP_CONFIG.monthlyLimit} 次`)
+        }
+        break
+      }
+      case 'makeupCardGrant': {
+        if (!isPositiveInt(event.quantity)) {
+          errors.push(`events[${index}].quantity 非法`)
+        }
+        if (event.source !== 'milestone') errors.push(`events[${index}].source 非法`)
+        makeupCards += Number(event.quantity)
         break
       }
       case 'star': {

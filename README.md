@@ -16,13 +16,13 @@
 
 | 页面 | 能力                                                                                                              |
 | ---- | ----------------------------------------------------------------------------------------------------------------- |
-| 今日 | 创建/编辑习惯（上限 3）、逐个打卡、每日结算与可解释得分明细、打卡成功反馈、库存有粮时原地喂完、库存为空时的单次补货提示 |
+| 今日 | 创建/编辑习惯（上限 3）、逐个打卡、每日结算与可解释得分明细、打卡成功反馈、库存有粮时原地喂完、库存为空时的单次补货提示、漏卡提示条补签 |
 | 养成 | 宠物外观（漏卡黯淡、不回退数值）、累计天数 + 亲密度双门槛进度、3/10/30/100 天阶段节点、商城入口与已拥有装饰         |
 | 商城 | 一键补货（按今日剩余喂养次数自动组合）、四种食物兑换与限购 / 解锁提示、库存汇总、3 个基础装饰（星星购买）           |
-| 数据 | 累计/当前/最长连续天数、本月打卡、累计次数与亲密度、月历热力                                                      |
+| 数据 | 累计/当前/最长连续天数、本月打卡、累计次数与亲密度、月历热力（漏卡日期可点击补签）                                 |
 | 我的 | 宠物改名、习惯管理（编辑/归档）、提醒开关与时间（仅存配置）、JSON 导出/导入（校验和 + 预览 + 自动备份）、版本信息 |
 
-商城是养成页的子页（`/shop`，进入后隐藏底部 Tab）。食物与装饰价格、星星产出集中在 `src/config/commerce.ts`，domain 层只做规则计算。
+商城是养成页的子页（`/shop`，进入后隐藏底部 Tab）。食物与装饰价格、星星产出集中在 `src/config/commerce.ts`，补签规则集中在 `src/config/makeup.ts`，domain 层只做规则计算。
 
 ## 目录结构
 
@@ -42,7 +42,8 @@
 │   │   ├── checkin.ts           # 打卡结算（增量补齐，不重复发分）
 │   │   ├── commerce.ts          # 食物 / 装饰兑换、一键补货、星星奖励纯函数
 │   │   ├── inventory.ts         # 库存批次先进先出投影
-│   │   ├── projection.ts        # 事件流 → 天数/连续/积分/亲密度/阶段/心情/库存/装饰
+│   │   ├── makeup.ts            # 补签结算、漏卡日期、补签卡发放规则
+│   │   ├── projection.ts        # 事件流 → 天数/连续/积分/亲密度/阶段/心情/库存/装饰/补签卡
 │   │   ├── streak.ts            # 自然连续与累计天数
 │   │   ├── growth.ts            # 天数 + 亲密度双门槛阶段判定
 │   │   ├── appearance.ts        # 漏卡 → 外观状态（不改数值）
@@ -65,11 +66,15 @@
 │   │   └── useBootstrap.ts      # 启动流程
 │   ├── ui
 │   │   ├── composables          # useToday / useFeedback
-│   │   ├── components           # PetAvatar / HabitListItem / ScoreBreakdownList / StageProgress / MonthHeatmap ...
+│   │   ├── components           # PetAvatar / HabitListItem / MakeupPopup / MonthHeatmap ...
 │   │   ├── layout/TabBar.vue
 │   │   └── views/{home,pet,shop,stats,settings}/
-│   ├── config/commerce.ts       # 食物 / 装饰定价、星星奖励、库存上限
+│   ├── config
+│   │   ├── commerce.ts          # 食物 / 装饰定价、星星奖励、库存上限
+│   │   └── makeup.ts            # 补签卡获取、积分补签价格、每月上限
 │   └── styles/index.scss
+├── build/postcss-px-to-vw.ts    # 375 基准 px → min(px, vw)
+├── public/icons/                # PWA 图标（192/512/maskable/apple-touch）
 └── .github/workflows/web-ci.yml # lint / typecheck / test / build
 ```
 
@@ -111,10 +116,30 @@ pnpm preview
 - 默认星星产出：升阶 5 星、连续 7 天 2 星、连续 30 天 5 星、累计 100 天 10 星；装饰：小围巾 8 星、草帽 12 星、星星挂饰 20 星。两处默认值均为待定稿配置，集中在 `src/config/commerce.ts`。
 - 装饰只花星星，不影响天数、亲密度、积分与阶段。
 
+## 补签（V1.1）
+
+| 规则     | 实现                                                                 |
+| -------- | -------------------------------------------------------------------- |
+| 补签卡   | 主要方式；默认「累计真实打卡每满 7 天赠 1 张」，重开不会重复发        |
+| 积分补签 | 备选方式，40 分 / 次                                                  |
+| 每月上限 | 2 天，按被补日期所在自然月计，卡片与积分共用额度                      |
+| 效果     | 只增加累计打卡天数；不计入连续天数，不增加亲密度，也不改变阶段公式    |
+| 可补范围 | 昨天起、最多回溯 30 天，且不早于应用内最早一条记录                     |
+| 入口     | 今日页漏卡提示条、数据页月历（橙点日期可点击）                        |
+
+所有数值集中在 `src/config/makeup.ts`（`monthlyLimit` / `pointsCost` / `maxBackfillDays` / `cardMilestoneDays` / `cardsPerMilestone`），调参不改事件结构。
+
+## PWA 与移动端适配
+
+- `vite-plugin-pwa` 生成 manifest 与 Service Worker，`pnpm build` 后可安装到桌面；静态资源全量预缓存，断网冷启动仍可打开（数据本来就在 IndexedDB）。
+- 图标由 `public/icons/app-icon.svg` 生成 192/512/maskable/apple-touch 全套，主题色沿用主色 `#07c160`、启动背景 `#f7f8fa`。
+- 移动适配按 375 设计稿基准，由 `build/postcss-px-to-vw.ts` 把业务样式里的 px 转成 `min(Npx, N/375*100vw)`：320 等窄屏等比缩小避免溢出，≥375 保持设计值，桌面预览不会被放大；Vant 与 1px 边框不转换。
+- 已在 320 / 375 / 390 / 414 / 430 宽度下检查五个页面无横向溢出、底部 Tab 不遮挡内容。
+
 ## 数据与备份
 
-- 唯一事实来源是 `events` 事件表（append-only），亲密度、余额、阶段、连续天数、库存与装饰均实时投影计算，重开应用结果一致。
-- 事件类型：`checkin` / `feed` / `foodPurchase` / `foodGrant` / `decorationPurchase` / `makeup` / `star` / `appearanceSeen`；导入校验会检查食物 id、每日限购、库存上限与装饰 id。
+- 唯一事实来源是 `events` 事件表（append-only），亲密度、余额、阶段、连续天数、库存、装饰与补签卡均实时投影计算，重开应用结果一致。
+- 事件类型：`checkin` / `feed` / `foodPurchase` / `foodGrant` / `decorationPurchase` / `makeup` / `makeupCardGrant` / `star` / `appearanceSeen`；导入校验会检查食物 id、每日限购、库存上限、装饰 id、补签月度上限与补签卡余额。
 - 导出只包含原始事实 + `checksum` + `schemaVersion`；导入前做结构校验、校验和校验、影响预览，用户确认后在事务内覆盖并自动备份（最多保留 3 份）。
 - 提醒目前只持久化 `reminderEnabled` / `reminderTime`，通知能力在 M2 原生外壳接入。
 

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import { formatMonthLabel } from '@/domain/calendar'
 import type { MonthHeatmap as MonthHeatmapData } from '@/domain/stats'
 
@@ -6,14 +8,22 @@ const props = defineProps<{
   heatmap: MonthHeatmapData
   today: string
   canGoNext?: boolean
+  /** 可补签的漏卡日期 */
+  makeupDates?: string[]
 }>()
 
-const emit = defineEmits<{ prev: []; next: [] }>()
+const emit = defineEmits<{ prev: []; next: []; select: [string] }>()
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
 
+const makeupSet = computed(() => new Set(props.makeupDates ?? []))
+
 function dayNumber(date: string): string {
   return String(Number(date.slice(8)))
+}
+
+function openMakeup(date: string) {
+  if (makeupSet.value.has(date)) emit('select', date)
 }
 </script>
 
@@ -50,11 +60,19 @@ function dayNumber(date: string): string {
             {
               'month-heatmap__cell--out': !cell.inMonth,
               'month-heatmap__cell--today': cell.date === today,
+              'month-heatmap__cell--makeup': makeupSet.has(cell.date),
             },
           ]"
-          :title="`${cell.date}${cell.checked ? ` · ${cell.points} 分` : ''}`"
+          :title="`${cell.date}${cell.checked ? ` · ${cell.points} 分` : ''}${
+            makeupSet.has(cell.date) ? ' · 可补签' : ''
+          }`"
+          :role="makeupSet.has(cell.date) ? 'button' : undefined"
+          :tabindex="makeupSet.has(cell.date) ? 0 : undefined"
+          @click="openMakeup(cell.date)"
+          @keydown.enter="openMakeup(cell.date)"
         >
           {{ dayNumber(cell.date) }}
+          <i v-if="makeupSet.has(cell.date)" class="month-heatmap__dot" />
         </span>
       </template>
     </div>
@@ -153,6 +171,27 @@ function dayNumber(date: string): string {
 
 .month-heatmap__cell--today {
   box-shadow: 0 0 0 2px rgba(255, 151, 106, 0.85);
+}
+
+.month-heatmap__cell--makeup {
+  position: relative;
+  box-shadow: inset 0 0 0 1px rgba(238, 162, 54, 0.65);
+  cursor: pointer;
+}
+
+.month-heatmap__dot {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #eea236;
+}
+
+.month-heatmap__cell--makeup:focus-visible {
+  outline: 2px solid #eea236;
+  outline-offset: 1px;
 }
 
 .month-heatmap__foot {

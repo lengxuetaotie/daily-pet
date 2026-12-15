@@ -35,7 +35,8 @@ body {
   max-width: var(--app-max-width);
   margin: 0 auto;
   background: var(--app-bg);
-  overflow-x: hidden;
+  /* clip 不创建滚动容器：页面仍由 window 滚动，避免内容被 #app 内部滚动截断 */
+  overflow-x: clip;
 }
 
 .app-shell {

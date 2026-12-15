@@ -1,23 +1,65 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
+import { MAKEUP_CONFIG } from '@/config/makeup'
 import { monthKeyOf, toLocalDateKey } from '@/domain/calendar'
 import { useAppStore } from '@/stores/useAppStore'
+import MakeupPopup from '@/ui/components/MakeupPopup.vue'
 import MonthHeatmap from '@/ui/components/MonthHeatmap.vue'
 import SectionCard from '@/ui/components/SectionCard.vue'
 import StatTile from '@/ui/components/StatTile.vue'
+import { useFeedback } from '@/ui/composables/useFeedback'
 
 const app = useAppStore()
+const { show } = useFeedback()
 const projection = computed(() => app.projection)
 
 const monthKey = ref(monthKeyOf(app.today))
 const heatmap = computed(() => app.getMonthHeatmap(monthKey.value))
 const canGoNext = computed(() => monthKey.value < monthKeyOf(app.today))
 
+const makeupVisible = ref(false)
+const makeupDate = ref('')
+const makeupDates = computed(() =>
+  app.makeupCandidates.filter(
+    (date) =>
+      (projection.value.makeupUsedByMonth[monthKeyOf(date)] ?? 0) < MAKEUP_CONFIG.monthlyLimit,
+  ),
+)
+
+const MAKEUP_ERRORS: Record<string, string> = {
+  not_past: '只能补签过去的日期',
+  too_old: `最多补签 ${MAKEUP_CONFIG.maxBackfillDays} 天内的日期`,
+  already_checked: '这一天已有记录',
+  monthly_limit_reached: `该月最多补签 ${MAKEUP_CONFIG.monthlyLimit} 天`,
+  no_cards: '补签卡不足，可用积分补签',
+  insufficient_points: '积分不够，先去打卡',
+  no_habit: '先创建一个习惯再补签',
+}
+
 function shiftMonth(offset: number) {
   const [yearPart, monthPart] = monthKey.value.split('-')
   const date = new Date(Number(yearPart), Number(monthPart) - 1 + offset, 1)
   monthKey.value = monthKeyOf(toLocalDateKey(date))
+}
+
+function openMakeup(date: string) {
+  makeupDate.value = date
+  makeupVisible.value = true
+}
+
+async function handleMakeup(date: string, payment: 'card' | 'points') {
+  const result = await app.makeup(date, payment)
+  if (!result.ok) {
+    show(MAKEUP_ERRORS[result.reason] ?? '补签失败，请重试', 'error')
+    return
+  }
+  makeupVisible.value = false
+  show(
+    payment === 'card'
+      ? `已用补签卡补回 ${date}，累计天数 +1`
+      : `已花 ${result.settlement.cost} 积分补回 ${date}`,
+  )
 }
 </script>
 
@@ -61,21 +103,34 @@ function shiftMonth(offset: number) {
       </ul>
     </SectionCard>
 
-    <SectionCard title="月历热力" subtitle="颜色越深，当日结算积分越高">
+    <SectionCard title="月历热力" subtitle="颜色越深分越高，橙点日期可点击补签">
       <MonthHeatmap
         :heatmap="heatmap"
         :today="app.today"
         :can-go-next="canGoNext"
+        :makeup-dates="makeupDates"
         @prev="shiftMonth(-1)"
         @next="shiftMonth(1)"
+        @select="openMakeup"
       />
     </SectionCard>
 
     <SectionCard title="说明" :padded="true">
       <p class="note">
-        连续天数只统计真实当天打卡，补签（后续版本）只增加累计天数；漏卡不会扣减亲密度，不影响已解锁阶段。
+        连续天数只统计真实当天打卡，补签只增加累计天数；漏卡不会扣减亲密度，不影响已解锁阶段。每月最多补签
+        {{ MAKEUP_CONFIG.monthlyLimit }} 天，补签卡优先，也可用
+        {{ MAKEUP_CONFIG.pointsCost }} 积分补签。
       </p>
     </SectionCard>
+
+    <MakeupPopup
+      v-model:show="makeupVisible"
+      :dates="makeupDate ? [makeupDate] : makeupDates"
+      :cards="projection.makeupCards"
+      :balance="projection.balance"
+      :used-by-month="projection.makeupUsedByMonth"
+      @submit="handleMakeup"
+    />
   </section>
 </template>
 
