@@ -81,23 +81,37 @@ jobs:
       - name: Add Android project
         run: |
           set -x
-          if [ ! -d android ]; then
-            pnpm exec cap add android 2>&1
-          else
-            echo "android/ 已存在，跳过 cap add"
-          fi
+          # android/ 不入库，且旧目录可能缺少 Gradle wrapper jar；每次强制重建
+          rm -rf android
+          pnpm exec cap add android 2>&1
           pnpm exec cap sync android 2>&1
 
-      - name: Verify Android project and configure SDK path
+      - name: Verify Android project and Gradle wrapper
         run: |
+          set -x
+          wrapper_jar="android/gradle/wrapper/gradle-wrapper.jar"
+          wrapper_props="android/gradle/wrapper/gradle-wrapper.properties"
+
           if [ ! -d android ]; then
             echo "::error::android/ 不存在，cap add android 失败"
             exit 1
           fi
-          if [ ! -f android/gradlew ]; then
-            echo "::error::缺少 android/gradlew，Capacitor Android 模板不完整"
-            exit 1
+
+          # wrapper 不完整时先自动重建一次，避免错误延迟到 Gradle 才暴露
+          if [ ! -f "$wrapper_jar" ] || [ ! -f "$wrapper_props" ]; then
+            echo "::warning::Gradle wrapper 不完整，重新生成 Android 工程"
+            rm -rf android
+            pnpm exec cap add android 2>&1
+            pnpm exec cap sync android 2>&1
           fi
+
+          for file in android/gradlew android/gradlew.bat "$wrapper_jar" "$wrapper_props"; do
+            if [ ! -f "$file" ]; then
+              echo "::error::缺少 $file；Capacitor Android 模板不完整，请检查 @capacitor/android 版本与 cap add 输出"
+              exit 1
+            fi
+          done
+
           chmod +x android/gradlew
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > android/local.properties
           cat android/local.properties
