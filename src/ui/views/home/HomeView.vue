@@ -8,6 +8,7 @@ import { diffDays, monthKeyOf } from '@/domain/calendar'
 import { FOODS } from '@/config/commerce'
 import { MAKEUP_CONFIG } from '@/config/makeup'
 import {
+  BACKUP_COPY,
   CHECKIN_ERROR_COPY,
   CHECKIN_ERROR_UNKNOWN,
   EMOTION_COPY,
@@ -16,6 +17,7 @@ import {
   HABIT_FEEDBACK_COPY,
   HOME_COPY,
   MAKEUP_SUCCESS_COPY,
+  describeBackupReminder,
   makeupErrorCopy,
 } from '@/constants/copy'
 import { useAppStore } from '@/stores/useAppStore'
@@ -170,6 +172,20 @@ const feedButtonLabel = computed(() => {
 const restockDismissedToday = computed(
   () => app.settings.restockPromptDismissedDate === app.today,
 )
+
+/** 备份提醒：没到档位时完全不出现，到了也只是一条可关掉的轻提示 */
+const backupReminder = computed(() =>
+  app.backupStatus.showReminder ? describeBackupReminder(app.backupStatus) : '',
+)
+
+async function dismissBackup() {
+  await app.dismissBackupPrompt()
+  show(BACKUP_COPY.dismissed, 'info')
+}
+
+function goSettings() {
+  void router.push(ROUTE_PATHS.settings)
+}
 
 const makeupVisible = ref(false)
 const missedDates = computed(() =>
@@ -332,6 +348,22 @@ async function handleCheck(habitId: string) {
       </span>
       <van-icon name="arrow" class="hero-card__arrow" />
     </button>
+
+    <SectionCard
+      v-if="backupReminder"
+      :title="BACKUP_COPY.sectionTitle"
+      :subtitle="BACKUP_COPY.sectionSubtitle"
+    >
+      <p class="backup-tip">{{ backupReminder }}</p>
+      <div class="backup-actions">
+        <van-button size="small" plain round @click="dismissBackup">
+          {{ BACKUP_COPY.dismiss }}
+        </van-button>
+        <van-button size="small" type="primary" round @click="goSettings">
+          {{ BACKUP_COPY.exportAction }}
+        </van-button>
+      </div>
+    </SectionCard>
 
     <SectionCard
       v-if="missedDates.length > 0"
@@ -517,6 +549,19 @@ async function handleCheck(habitId: string) {
 
 .hero-card__arrow {
   color: #c8c9cc;
+}
+
+.backup-tip {
+  margin: 0 0 10px;
+  color: #646566;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.backup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .feed-intimacy {

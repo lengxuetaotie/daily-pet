@@ -148,11 +148,23 @@ jobs:
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
+      # cap add 会用模板覆盖 android/app/build.gradle，
+      # 所以每次重建 Android 工程后都要把 release 签名与 minify 配置补回去。
+      - name: Apply release signing config
+        run: node scripts/patch-android-release.mjs
+
+      - name: Read app version
+        id: app_version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "app version: $version"
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace --console=plain
 
-      - name: Upload APK artifact
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: pet-habit-debug-apk
@@ -160,9 +172,75 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Attach APK to GitHub Release
+      - name: Attach debug APK to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: android/app/build/outputs/apk/debug/app-debug.apk
+          generate_release_notes: true
+
+      # ---- 以下是可选的 release 签名包 ----
+      # 四个 Secrets 全部配齐才会执行；缺任意一个都只打印 notice，job 保持绿色。
+      - name: Check release signing secrets
+        id: release_secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::已检测到 release 签名 Secrets，开始构建正式签名包"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 release 签名 Secrets（ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD），本次跳过正式签名包，debug 包照常产出。配置方法见 README「正式签名与版本号」。"
+          fi
+
+      - name: Materialize signing keystore
+        if: steps.release_secrets.outputs.available == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release/release.jks"
+          if [ ! -s "$RUNNER_TEMP/release/release.jks" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 解码后为空，请确认存的是 jks 文件的 base64（单行）"
+            exit 1
+          fi
+
+      - name: Build release APK
+        if: steps.release_secrets.outputs.available == 'true'
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: ${{ steps.app_version.outputs.version }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace --console=plain
+
+      - name: Verify release signature
+        if: steps.release_secrets.outputs.available == 'true'
+        run: |
+          apk="android/app/build/outputs/apk/release/app-release.apk"
+          apksigner="$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+          "$apksigner" verify --print-certs "$apk"
+          ls -lh "$apk"
+
+      - name: Upload release APK artifact
+        if: steps.release_secrets.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pet-habit-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach signed APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') && steps.release_secrets.outputs.available == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android/app/build/outputs/apk/release/app-release.apk
           generate_release_notes: true

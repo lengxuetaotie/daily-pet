@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 
 import { DEFAULT_PET_NAME, APP_TITLE } from '@/constants/app'
 import {
+  BACKUP_COPY,
   EMOTION_COPY,
   FEEDBACK_COPY,
   MISSED_COPY,
   NOTIFICATION_COPY,
   ONBOARDING_COPY,
+  describeBackupReminder,
   resolveMoodCopy,
 } from '@/constants/copy'
 
@@ -78,5 +80,40 @@ describe('产品文案', () => {
     expect(resolveMoodCopy({ mood: 'normal', gap: 2 })).toBe(MISSED_COPY)
     expect(resolveMoodCopy({ mood: 'down', gap: 5 })).toBe(EMOTION_COPY.streakBroken)
     expect(resolveMoodCopy({ mood: 'sad', gap: 20 })).toBe(EMOTION_COPY.longGap)
+  })
+
+  it('备份提醒走温柔档，不催命也不谈惩罚', () => {
+    const lines = [
+      BACKUP_COPY.sectionSubtitle,
+      BACKUP_COPY.neverExported,
+      BACKUP_COPY.reminderGentle(14),
+      BACKUP_COPY.reminderGentleNever,
+      BACKUP_COPY.reminderSofter(31),
+      BACKUP_COPY.reminderSofterNever,
+      BACKUP_COPY.dismissed,
+      BACKUP_COPY.importNote,
+      BACKUP_COPY.importMismatch,
+      ...BACKUP_COPY.migrateSteps,
+      describeBackupReminder({ tone: 'gentle', daysSince: 15, neverExported: false }),
+      describeBackupReminder({ tone: 'softer', daysSince: 40, neverExported: true }),
+    ]
+
+    for (const line of lines) {
+      expect(line.length).toBeGreaterThan(0)
+      expect(line).not.toMatch(BANNED)
+    }
+  })
+
+  it('备份提醒按档位选文案：未到档位不出现任何提示', () => {
+    expect(describeBackupReminder({ tone: 'none', daysSince: 3, neverExported: true })).toBe('')
+    expect(
+      describeBackupReminder({ tone: 'gentle', daysSince: 15, neverExported: false }),
+    ).toContain('15 天前')
+    expect(
+      describeBackupReminder({ tone: 'softer', daysSince: 31, neverExported: false }),
+    ).toContain('不着急')
+    expect(
+      describeBackupReminder({ tone: 'gentle', daysSince: 8, neverExported: true }),
+    ).toBe(BACKUP_COPY.reminderGentleNever)
   })
 })

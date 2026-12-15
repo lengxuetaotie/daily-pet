@@ -174,5 +174,7 @@ export interface Settings {
   lastSeenDate?: LocalDate
   /** 用户拒绝「顺手补个货」的日期；当天不再打扰 */
   restockPromptDismissedDate?: LocalDate
+  /** 用户点「以后再说」的日期；7 天内不再出现备份提示 */
+  backupPromptDismissedDate?: LocalDate
   schemaVersion: number
 }

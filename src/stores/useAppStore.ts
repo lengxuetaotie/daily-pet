@@ -5,7 +5,8 @@ import { appRepo } from '@/data/repositories/appRepo'
 import { META_KEYS } from '@/data/repositories/metaRepo'
 import { prepareImport, type ImportPlan, type ImportPlanResult } from '@/data/transfer/importPlan'
 import { snapshotFileName } from '@/data/transfer/serialize'
-import { toLocalISODateTime } from '@/domain/calendar'
+import { resolveBackupStatus } from '@/domain/backup'
+import { toLocalDateKey, toLocalISODateTime } from '@/domain/calendar'
 import {
   settleCheckin,
   type CheckinSettlement,
@@ -58,7 +59,13 @@ import type {
   StarReason,
 } from '@/domain/types'
 import { createId, getReminderCapability, now, syncDailyReminder, todayKey } from '@/platform'
-import type { ReminderCapability, ReminderSyncResult, ReminderSyncStatus } from '@/platform'
+import {
+  requestPersistentStorage,
+  type ReminderCapability,
+  type ReminderSyncResult,
+  type ReminderSyncStatus,
+  type StoragePersistenceState,
+} from '@/platform'
 
 import { DEFAULT_PET_NAME } from '@/constants/app'
 import {
@@ -93,6 +100,15 @@ export interface ExportResult {
   content: string
 }
 
+/** 导入后的完整性核对：重新投影的结果要与导入预览一致 */
+export interface ImportVerification {
+  ok: boolean
+  checkinDays: number
+  intimacy: number
+  stageCount: number
+  mismatches: string[]
+}
+
 /**
  * 应用状态唯一容器：只做编排（调用 data 仓储 + 触发 projection 重算），
  * 积分、连续、阶段等规则全部在 domain 纯函数中计算。
@@ -110,6 +126,8 @@ export const useAppStore = defineStore('app', () => {
   const pendingHabitId = ref<string | null>(null)
   const reminderCapability = ref<ReminderCapability>(getReminderCapability())
   const reminderStatus = ref<ReminderSyncStatus | 'unknown'>('unknown')
+  /** 持久化存储的申请结果，仅用于排查；失败不提示、不阻断 */
+  const storagePersistence = ref<StoragePersistenceState | 'unknown'>('unknown')
 
   const projection = computed(() =>
     projectAppState({
@@ -166,6 +184,16 @@ export const useAppStore = defineStore('app', () => {
       events: events.value,
       today: today.value,
       maxBackfillDays: MAKEUP_CONFIG.maxBackfillDays,
+    }),
+  )
+
+  /** 备份提醒状态：只读派生，不含任何弹窗或阻断 */
+  const backupStatus = computed(() =>
+    resolveBackupStatus({
+      today: today.value,
+      lastExportAt: settings.value.lastExportAt ?? null,
+      firstUseDate: pet.value ? toLocalDateKey(new Date(pet.value.createdAt)) : null,
+      dismissedDate: settings.value.backupPromptDismissedDate ?? null,
     }),
   )
 
@@ -349,6 +377,10 @@ export const useAppStore = defineStore('app', () => {
 
     loading.value = true
     error.value = null
+    // 启动即申请持久化存储；不支持或未授权都静默，不影响任何功能
+    void requestPersistentStorage().then((state) => {
+      storagePersistence.value = state
+    })
     try {
       today.value = todayKey()
       const snapshot = await appRepo.load()
@@ -657,6 +689,12 @@ export const useAppStore = defineStore('app', () => {
     return updateSettings({ restockPromptDismissedDate: today.value })
   }
 
+  /** 「以后再说」：7 天内不再出现备份提示 */
+  async function dismissBackupPrompt(): Promise<boolean> {
+    refreshToday()
+    return updateSettings({ backupPromptDismissedDate: today.value })
+  }
+
   async function updatePetName(name: string): Promise<boolean> {
     const trimmed = name.trim()
     if (!trimmed) return false
@@ -709,6 +747,9 @@ export const useAppStore = defineStore('app', () => {
     const exportedAt = toLocalISODateTime(now())
     const envelope = await appRepo.exportEnvelope({ deviceId, exportedAt })
 
+    // 文件已经生成后记录时间；写设置失败不影响导出结果
+    await updateSettings({ lastExportAt: exportedAt })
+
     return {
       filename: snapshotFileName(exportedAt),
       content: JSON.stringify(envelope, null, 2),
@@ -720,7 +761,7 @@ export const useAppStore = defineStore('app', () => {
     return prepareImport(raw, today.value)
   }
 
-  async function applyImport(plan: ImportPlan): Promise<void> {
+  async function applyImport(plan: ImportPlan): Promise<ImportVerification> {
     await appRepo.replaceAll(
       {
         pet: plan.data.pet,
@@ -739,6 +780,21 @@ export const useAppStore = defineStore('app', () => {
     syncCreatedCursor(snapshot.events)
     maxStageReached.value = 0
     await persistStageIfNeeded()
+
+    // 完整性核对：导入后重新投影的结果必须与预览一致
+    const mismatches: string[] = []
+    if (events.value.length !== plan.data.events.length) mismatches.push('事件条数')
+    if (projection.value.totalCheckinDays !== plan.preview.checkinDays) mismatches.push('累计天数')
+    if (projection.value.intimacy !== plan.preview.intimacy) mismatches.push('亲密度')
+    if (projection.value.reachedStageCount !== plan.preview.stageCount) mismatches.push('阶段')
+
+    return {
+      ok: mismatches.length === 0,
+      checkinDays: projection.value.totalCheckinDays,
+      intimacy: projection.value.intimacy,
+      stageCount: projection.value.reachedStageCount,
+      mismatches,
+    }
   }
 
   function getMonthHeatmap(monthKey: string): MonthHeatmap {
@@ -756,7 +812,9 @@ export const useAppStore = defineStore('app', () => {
     error,
     reminderCapability,
     reminderStatus,
+    storagePersistence,
     projection,
+    backupStatus,
     activeHabits,
     canCreateHabit,
     isReady,
@@ -779,6 +837,7 @@ export const useAppStore = defineStore('app', () => {
     buyDecoration,
     equipDecoration,
     dismissRestockPrompt,
+    dismissBackupPrompt,
     makeup,
     updatePetName,
     updateSettings,

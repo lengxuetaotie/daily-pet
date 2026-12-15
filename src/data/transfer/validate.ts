@@ -372,6 +372,16 @@ function validateSettings(value: unknown, errors: string[]): void {
   ) {
     errors.push('settings.restockPromptDismissedDate 非法')
   }
+  if (
+    value.backupPromptDismissedDate !== undefined &&
+    !isValidLocalDate(value.backupPromptDismissedDate)
+  ) {
+    errors.push('settings.backupPromptDismissedDate 非法')
+  }
+  // lastExportAt 为 v3 起新增的备份时间戳：允许缺失，存在时必须是字符串时间
+  if (value.lastExportAt !== undefined && !isNonEmptyString(value.lastExportAt)) {
+    errors.push('settings.lastExportAt 非法')
+  }
 }
 
 /** 校验和是否匹配（防截断 / 手改） */

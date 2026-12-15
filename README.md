@@ -82,6 +82,72 @@
 - **减少动态效果**：`useReducedMotion` 监听 `prefers-reduced-motion` 实时切换，JS 层直接不生成飘字 / 粒子 / 光效；CSS 层同时有 `@media (prefers-reduced-motion: reduce)` 兜底关闭动画与过渡。
 - **数值不变**：动效只消费现有的结算结果与投影值，不写事件、不改积分 / 亲密度 / 阶段规则；连点由原有 `pendingHabitId` 与数据层幂等保证不出错。
 
+## 正式签名与版本号（V1.7）
+
+### 签名材料（仓库外保存）
+
+| 项 | 值 |
+| -- | -- |
+| 文件名 | `ririwei-release.jks` |
+| 存放位置 | 仓库外（本机 `/workspace/keys/ririwei-release.jks`，换机请自行备份到密码管理器 / 私有网盘） |
+| 别名 alias | `ririwei` |
+| 密钥库口令 | 见交付说明（与 key 口令相同） |
+| 算法 | RSA 2048，SHA384withRSA，有效期 10000 天 |
+| 证书 SHA-256 | `54:D8:B9:FD:C7:9E:B6:A5:BF:E2:06:19:C9:4C:6C:8C:E6:1B:34:D4:18:55:A1:79:55:8B:5F:B8:4E:C0:3B:42` |
+
+**这个文件丢了就再也签不出能覆盖升级的包**：Android 只认「同一包名 + 同一签名证书」的更新，证书丢了只能换包名重新上架，老用户数据无法通过覆盖安装延续。请把 `.jks` 和口令分别存两处。
+
+### 本地打 release 包
+
+```bash
+pnpm build && pnpm exec cap sync android   # 产出 dist 并同步进 android 工程
+node scripts/patch-android-release.mjs      # cap add/sync 后补回签名与 minify 配置
+
+export ANDROID_KEYSTORE_FILE=/绝对路径/ririwei-release.jks
+export ANDROID_KEYSTORE_PASSWORD='...'
+export ANDROID_KEY_ALIAS=ririwei
+export ANDROID_KEY_PASSWORD='...'
+export VERSION_CODE=1 VERSION_NAME=0.1.0
+
+cd android && ./gradlew assembleRelease
+# 产物：android/app/build/outputs/apk/release/app-release.apk
+# 验签：$ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs <apk>
+```
+
+- 签名与版本号全部通过环境变量注入，仓库里没有任何密码；`*.jks` / `*.keystore` / `keystore.properties` / `keys/` 已进 `.gitignore`。
+- `android/app/build.gradle` 由 `scripts/android/app.build.gradle` 模板覆盖，R8 规则在 `scripts/android/proguard-rules.pro`：保留 Capacitor 反射入口（`@CapacitorPlugin`、`@PluginMethod`、`com.capacitorjs.**`）与 `MainActivity`，其余正常混淆压缩。
+- 缺签名变量时 `assembleRelease` 仍能产出 unsigned 包，不会让构建中断；CI 侧则直接跳过 release 步骤。
+
+### 版本号规则
+
+| 字段 | 规则 |
+| ---- | ---- |
+| `versionName` | 用户可见版本，`主.次.修订`：加功能动次版本号（0.1.0 → 0.2.0），只修问题动修订号（→ 0.2.1），数据或交互大改才动主版本。以 `package.json` 的 `version` 为准，同时同步 `src/constants/app.ts` 的 `APP_VERSION`。 |
+| `versionCode` | 系统安装用的单调递增整数，每次对外发布必须 +1，且不能复用已发布过的值（含小范围试装）。CI 用 `github.run_number` 自动递增；本地手动打包用 `VERSION_CODE` 显式指定。 |
+| 一致性 | 同一版本发布 Android 与 Web 时，`versionName` 保持同一个字符串；`versionCode` 只升不降，降级覆盖安装会被系统拒绝。 |
+
+### CI 自动出 release 包
+
+`.github/workflows/android-debug.yml` 在 debug 包之后追加了可选的 release 构建。需要 4 个仓库 Secret（Settings → Secrets and variables → Actions → New repository secret）：
+
+| Secret | 内容 |
+| ------ | ---- |
+| `ANDROID_KEYSTORE_BASE64` | `base64 -w 0 ririwei-release.jks` 的单行输出 |
+| `ANDROID_KEYSTORE_PASSWORD` | 密钥库口令 |
+| `ANDROID_KEY_ALIAS` | `ririwei` |
+| `ANDROID_KEY_PASSWORD` | key 口令（与密钥库口令相同） |
+
+生成 base64 的命令：
+
+```bash
+base64 -w 0 /workspace/keys/ririwei-release.jks   # macOS 用 base64 -i 文件 -o - | tr -d '\n'
+```
+
+- 四个 Secret 全部存在时：构建 `assembleRelease`（`VERSION_CODE=run_number`、`VERSION_NAME=package.json version`）→ `apksigner verify --print-certs` 打印证书 → 上传 `pet-habit-release-apk` 产物；打 tag 时同时附到 GitHub Release。
+- 缺任意一个时：打印 `::notice::` 说明缺哪几个、去哪配，release 相关步骤全部跳过，**job 仍然是绿色**，debug 包照常产出。
+- `cap add` 会重写 Android 工程，因此 CI 在构建前执行 `node scripts/patch-android-release.mjs` 恢复签名与 minify 配置；升级 Capacitor 大版本时记得对比 `scripts/android/app.build.gradle` 与新模板。
+
+
 ## 目录结构
 
 ```text
@@ -89,6 +155,9 @@
 ├── docs/技术架构方案.md        # 架构定稿
 ├── capacitor.config.ts          # Capacitor 7 外壳配置（webDir: dist）
 ├── vitest.config.ts
+├── scripts                      # Android release 配置模板与补丁脚本
+│   ├── patch-android-release.mjs
+│   └── android/                 # build.gradle / proguard-rules.pro 权威模板
 ├── src
 │   ├── App.vue                  # 启动加载、TabBar、全局反馈
 │   ├── main.ts                  # 注册 Pinia / Router
@@ -103,6 +172,7 @@
 │   │   ├── habits.ts            # 习惯上限、类型 / 目标常量与归一化
 │   │   ├── inventory.ts         # 库存批次先进先出投影
 │   │   ├── makeup.ts            # 补签结算、漏卡日期、补签卡发放规则
+│   │   ├── backup.ts            # 备份提醒节奏（7/14/30 天，纯函数）
 │   │   ├── projection.ts        # 事件流 → 天数/连续/积分/亲密度/阶段/心情/库存/装饰/补签卡
 │   │   ├── commerce.ts          # 兑换、补货、星星奖励、装饰佩戴、特别料理赠送规则
 │   │   ├── streak.ts            # 自然连续与累计天数
@@ -121,8 +191,9 @@
 │   │   └── __tests__/
 │   ├── platform                 # 系统能力适配层唯一入口
 │   │   ├── clock.ts             # 可注入时钟
-│   │   ├── file.ts              # 下载 / 选择 JSON（后续替换为 Capacitor）
+│   │   ├── file.ts              # 导出备份（Web 下载 / 原生分享）与导入文件选择
 │   │   ├── notifications.ts     # 本地通知：能力探测、权限、频道、每日排期、点击回调
+│   │   ├── storage.ts           # 持久化存储申请（失败静默）
 │   │   └── id.ts
 │   ├── stores
 │   │   ├── useAppStore.ts       # 状态容器 + 编排（规则全部在 domain）
@@ -208,6 +279,18 @@ pnpm preview
 - 导出只包含原始事实 + `checksum` + `schemaVersion`；导入前做结构校验、校验和校验、影响预览，用户确认后在事务内覆盖并自动备份（最多保留 3 份）。
 - 提醒只保存 `reminderEnabled` / `reminderTime` 两个配置项；通知排期是派生行为，不进事件表，因此不影响任何经济与成长数值。
 
+### 持久化与自动备份提醒（V1.7）
+
+- **启动即申请持久化**：`src/platform/storage.ts` 调 `navigator.storage.persist()`，已持久化则直接返回，不重复申请；环境不支持、被拒绝或抛错都只返回状态（`unsupported` / `denied` / `error`），不弹窗、不阻断启动。
+- **提醒节奏**（`src/domain/backup.ts`，纯函数可单测）：
+  - 从未导出：开始使用的前 7 天完全不提；第 7 天起温和提醒；满 30 天换成更轻的口气。
+  - 有导出记录：14 天内不打扰，满 14 天温和提醒，满 30 天更轻。
+  - 今日页出现一条提示条（不是弹窗、不拦截操作），点「以后再说」后 7 天内不再出现；导出成功立即回到安静状态。
+- **上次导出时间展示在「我的 → 数据备份」**，格式为「今天 / N 天前 / 还没有导出过」，常驻可见，不依赖提醒档位。
+- **原生导出**：Android 上导出把 JSON 写进应用缓存后调系统分享面板（存网盘、发给自己都行），用户取消分享不算失败；Web 仍是浏览器下载。导入两端都走系统文件选择器，共用同一份校验与迁移逻辑（`@capacitor/filesystem` + `@capacitor/share`，仅原生分支动态加载）。
+- **换机迁移**：设置页内置四步引导（旧机导出 → 传文件 → 新机安装后导入 → 先看预览再确认），导入沿用原有预览与事务覆盖，覆盖前自动留本地备份。
+- **导入完整性核对**：`applyImport` 落库后重新投影，逐项对比导入预览的累计天数 / 亲密度 / 阶段 / 事件条数，返回 `ok` 与差异项；对不上时提示「数据已经在本机，可以再导入一次」，不会静默吞掉异常。
+
 ## 本地通知提醒
 
 - 能力全部收在 `src/platform/notifications.ts`，业务层只调用 `syncDailyReminder` / `onReminderTap` / `getReminderCapability`；domain 层 `src/domain/reminder.ts` 只算排期计划与文案。
@@ -228,5 +311,6 @@ cd android && ./gradlew assembleDebug
 ```
 
 - `android/` 由 `cap add/sync` 生成，提交里保留了一份可直接打开的工程，删除后能原样重建；`android/app/build`、`android/.gradle`、`local.properties` 与 `artifacts/` 均为本地产物，不入库。
-- debug 包位于 `artifacts/pet-habit-debug.apk`（本地构建，debug 签名），可直接安装到真机验收。
-- `.github/workflows/android-debug.yml` 在 CI 中重建 `android/`、校验 Gradle wrapper 四件套后打包，并上传 APK 产物。
+- `android/app/build.gradle` 与 `proguard-rules.pro` 的权威副本在 `scripts/android/`，任何一次 `cap add` 之后执行 `node scripts/patch-android-release.mjs` 即可恢复 release 签名与 minify 配置（CI 已自动执行）。
+- 产物：debug 包为 `artifacts/pet-habit-debug.apk`（debug 签名，可直接安装验收）；release 包为 `artifacts/pet-habit-release.apk`（正式签名 + R8 混淆压缩，用于分发与覆盖升级）。
+- `.github/workflows/android-debug.yml` 在 CI 中重建 `android/`、校验 Gradle wrapper 四件套后打包 debug；release 签名 Secrets 齐全时再追加正式签名包并验签，缺失时只提示不失败。配置方法见「正式签名与版本号」。

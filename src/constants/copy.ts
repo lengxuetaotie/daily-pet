@@ -285,6 +285,68 @@ export const SETTINGS_PET_COPY = {
   renameEmpty: '名字不能为空',
 } as const
 
+/**
+ * 数据备份与换机迁移：这一组统一降到温柔档。
+ * 不催、不吓、不谈惩罚，只把「上次导出是什么时候」讲清楚。
+ */
+export const BACKUP_COPY = {
+  sectionTitle: '数据备份',
+  sectionSubtitle: '数据只在本机，换手机前记得带上一份',
+  lastExportTitle: '上次导出',
+  neverExported: '还没有导出过',
+  today: '今天',
+  daysAgo: (days: number) => `${days} 天前`,
+  exportAction: '导出备份文件',
+  importAction: '从文件导入',
+  exportDone: '导出好了，文件已经保存在本机。',
+  exportCancelled: '好，这次先不导出。数据还在本机，想起来再点一次就好。',
+  exportRetry: '这次没导出成，稍后再试一下。',
+  importNote:
+    '导入会覆盖当前数据，覆盖前自动在本地留一份备份（最多 3 份）；校验和不匹配或结构不对的文件会被拒绝。',
+  reminderGentle: (days: number) => `备份这件事，想起来的时候做就好。上次导出是 ${days} 天前。`,
+  reminderGentleNever: '数据只在本机，哪天顺手导出一份，换个手机也不慌。',
+  reminderSofter: (days: number) => `上次导出是 ${days} 天前了。不着急，等你方便的时候导一下就好。`,
+  reminderSofterNever: '还没导出过。等你哪天想起来，导出一份就很稳了。',
+  dismiss: '以后再说',
+  dismissed: '好，过几天再提醒你。',
+  migrateTitle: '换新手机？',
+  migrateHint: '同一份 JSON 文件就能把记录搬过去，数值会原样重算。',
+  migrateSteps: [
+    '旧手机：我的 → 数据备份 → 导出备份文件',
+    '把 JSON 文件传到新手机（聊天工具、网盘、数据线都行）',
+    '新手机：安装日日喂 → 我的 → 从文件导入',
+    '先看导入预览，确认无误再覆盖；覆盖前旧数据会自动留底',
+  ],
+  importPreviewTitle: '导入预览',
+  importPreviewWarn: '将覆盖当前数据，覆盖前会自动备份。',
+  importConfirm: '确认导入',
+  cancel: '取消',
+  importInvalid: '这份文件没能读取，原有数据没有动。',
+  importError: '这次没导入成，原有数据没有受影响。',
+  importVerified: (days: number, intimacy: number, stageCount: number) =>
+    `导入完成，数据已重新算过：累计 ${days} 天 · 亲密度 ${intimacy} · 阶段 ${stageCount}/4。`,
+  importMismatch:
+    '导入完成了，但有几项统计和预览对不上。数据已经在本机，可以再导入一次这份文件。',
+} as const
+
+/** 按提醒档位选一句话：正常档不出现任何提示，避免变成催命 */
+export function describeBackupReminder(status: {
+  tone: 'none' | 'gentle' | 'softer'
+  daysSince: number | null
+  neverExported: boolean
+}): string {
+  if (status.tone === 'none') return ''
+  if (status.neverExported) {
+    return status.tone === 'softer'
+      ? BACKUP_COPY.reminderSofterNever
+      : BACKUP_COPY.reminderGentleNever
+  }
+  if (status.daysSince === null) return ''
+  return status.tone === 'softer'
+    ? BACKUP_COPY.reminderSofter(status.daysSince)
+    : BACKUP_COPY.reminderGentle(status.daysSince)
+}
+
 export const PET_COPY = {
   eyebrow: '养成',  stageLocked: (label: string) => `阶段 1 · ${label}（未解锁）`,
   stage: (index: number, label: string) => `阶段 ${index + 1} · ${label}`,

@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
-import { describeHabitGoal, SETTINGS_PET_COPY, SETTINGS_REMINDER_COPY } from '@/constants/copy'
+import {
+  BACKUP_COPY,
+  describeBackupReminder,
+  describeHabitGoal,
+  SETTINGS_PET_COPY,
+  SETTINGS_REMINDER_COPY,
+} from '@/constants/copy'
 import type { Habit } from '@/domain/types'
 import { APP_VERSION } from '@/constants/app'
 import { useAppStore, type ImportPlan } from '@/stores/useAppStore'
@@ -158,11 +164,14 @@ async function confirmArchive() {
 async function handleExport() {
   const result = await app.exportSnapshot()
   if (!result) {
-    show('导出失败，请稍后重试', 'error')
+    show(BACKUP_COPY.exportRetry, 'error')
     return
   }
-  saveTextFile(result.filename, result.content)
-  show('已导出 JSON 备份')
+
+  const saved = await saveTextFile(result.filename, result.content)
+  if (saved === 'saved') show(BACKUP_COPY.exportDone)
+  else if (saved === 'cancelled') show(BACKUP_COPY.exportCancelled, 'info')
+  else show(BACKUP_COPY.exportRetry, 'error')
 }
 
 async function handleImportFile() {
@@ -171,7 +180,7 @@ async function handleImportFile() {
 
   const result = await app.prepareImportText(raw)
   if (!result.ok) {
-    show(result.errors[0] ?? '导入失败', 'error')
+    show(result.errors[0] ?? BACKUP_COPY.importInvalid, 'error')
     return
   }
 
@@ -184,16 +193,37 @@ async function confirmImport() {
 
   importing.value = true
   try {
-    await app.applyImport(importPlan.value)
+    const verification = await app.applyImport(importPlan.value)
     importPreviewVisible.value = false
     importPlan.value = null
-    show('导入完成，已按新数据重算')
+    if (verification.ok) {
+      show(
+        BACKUP_COPY.importVerified(
+          verification.checkinDays,
+          verification.intimacy,
+          verification.stageCount,
+        ),
+      )
+    } else {
+      show(BACKUP_COPY.importMismatch, 'error')
+    }
   } catch {
-    show('导入失败，原有数据未受影响', 'error')
+    show(BACKUP_COPY.importError, 'error')
   } finally {
     importing.value = false
   }
 }
+
+/** 上次导出：设置页常驻展示，方便随时判断要不要备份 */
+const lastExportLabel = computed(() => {
+  const status = app.backupStatus
+  if (status.neverExported) return BACKUP_COPY.neverExported
+  if (status.daysSince === null || status.daysSince <= 0) return BACKUP_COPY.today
+  return BACKUP_COPY.daysAgo(status.daysSince)
+})
+
+const backupNote = computed(() => describeBackupReminder(app.backupStatus))
+
 </script>
 
 <template>
@@ -283,19 +313,27 @@ async function confirmImport() {
       </div>
     </SectionCard>
 
-    <SectionCard title="数据备份" subtitle="导出原始事件，导入后重新计算所有聚合值">
+    <SectionCard :title="BACKUP_COPY.sectionTitle" :subtitle="BACKUP_COPY.sectionSubtitle">
+      <van-cell :title="BACKUP_COPY.lastExportTitle" :value="lastExportLabel" />
+      <p v-if="backupNote" class="backup-note">{{ backupNote }}</p>
+
       <div class="data-actions">
         <van-button block round type="primary" icon="down" @click="handleExport">
-          导出 JSON
+          {{ BACKUP_COPY.exportAction }}
         </van-button>
         <van-button block round plain icon="upgrade" @click="handleImportFile">
-          导入 JSON
+          {{ BACKUP_COPY.importAction }}
         </van-button>
       </div>
-      <p class="settings-note">
-        导入会覆盖当前数据，覆盖前自动在本地保留一份备份（最多 3
-        份）；文件校验和不匹配或结构非法会被拒绝。
-      </p>
+      <p class="settings-note">{{ BACKUP_COPY.importNote }}</p>
+
+      <div class="migrate">
+        <p class="migrate__title">{{ BACKUP_COPY.migrateTitle }}</p>
+        <p class="migrate__hint">{{ BACKUP_COPY.migrateHint }}</p>
+        <ol class="migrate__steps">
+          <li v-for="step in BACKUP_COPY.migrateSteps" :key="step">{{ step }}</li>
+        </ol>
+      </div>
     </SectionCard>
 
     <SectionCard title="关于">
@@ -341,8 +379,8 @@ async function confirmImport() {
 
     <van-popup v-model:show="importPreviewVisible" position="bottom" round safe-area-inset-bottom>
       <div v-if="importPlan" class="import-preview">
-        <h2 class="import-preview__title">导入预览</h2>
-        <p class="import-preview__warn">将覆盖当前数据，覆盖前会自动备份。</p>
+        <h2 class="import-preview__title">{{ BACKUP_COPY.importPreviewTitle }}</h2>
+        <p class="import-preview__warn">{{ BACKUP_COPY.importPreviewWarn }}</p>
         <ul class="import-preview__list">
           <li>
             <span>宠物</span><strong>{{ importPlan.preview.petName }}</strong>
@@ -373,9 +411,11 @@ async function confirmImport() {
           {{ importPlan.warnings.join('；') }}
         </p>
         <div class="import-preview__actions">
-          <van-button block round plain @click="importPreviewVisible = false">取消</van-button>
+          <van-button block round plain @click="importPreviewVisible = false">
+            {{ BACKUP_COPY.cancel }}
+          </van-button>
           <van-button block round type="primary" :loading="importing" @click="confirmImport">
-            确认导入
+            {{ BACKUP_COPY.importConfirm }}
           </van-button>
         </div>
       </div>
@@ -486,6 +526,44 @@ async function confirmImport() {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.backup-note {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f2f9f4;
+  color: #3f7d5a;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.migrate {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed #ebedf0;
+}
+
+.migrate__title {
+  margin: 0 0 4px;
+  color: #323233;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.migrate__hint {
+  margin: 0 0 8px;
+  color: #969799;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.migrate__steps {
+  margin: 0;
+  padding-left: 18px;
+  color: #646566;
+  font-size: 12px;
+  line-height: 1.8;
 }
 
 .dialog-field {

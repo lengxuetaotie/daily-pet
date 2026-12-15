@@ -115,6 +115,11 @@ describe('useAppStore', () => {
     expect(store.activeHabits).toHaveLength(1)
     expect(store.projection.todayPoints).toBe(25)
     expect(store.projection.totalCheckinDays).toBe(1)
+
+    // 导入后重新投影的结果必须和导入预览一致
+    const verification = await store.applyImport(plan.plan)
+    expect(verification.ok).toBe(true)
+    expect(verification).toMatchObject({ checkinDays: 1, intimacy: 25 })
   })
 
   it('首次启动赠送 2 份基础干粮，重开与强制刷新都不重复发放', async () => {
@@ -620,5 +625,61 @@ describe('useAppStore', () => {
     const reopened = freshStore()
     await reopened.init()
     expect(reopened.projection.onboardingCompleted).toBe(true)
+  })
+
+  it('导出记录时间，备份提醒按节奏升级且可「以后再说」', async () => {
+    clockAt(1)
+    const store = freshStore()
+    await store.init()
+    const added = await store.addHabit({ name: '早睡', icon: 'clock-o', color: '#07c160' })
+    if (!added.ok) return
+    await store.checkin(added.habit.id)
+
+    // 刚使用：不提备份
+    expect(store.backupStatus.neverExported).toBe(true)
+    expect(store.backupStatus.showReminder).toBe(false)
+
+    const exported = await store.exportSnapshot()
+    expect(exported).not.toBeNull()
+    expect(store.settings.lastExportAt).toMatch(/^2026-12-01T09:00:00/)
+    expect(store.backupStatus.neverExported).toBe(false)
+
+    // 9 天：还没到 14 天，不打扰
+    clockAt(10)
+    store.refreshToday()
+    expect(store.backupStatus.tone).toBe('none')
+    expect(store.backupStatus.showReminder).toBe(false)
+
+    // 14 天：第一次温和提醒
+    clockAt(15)
+    store.refreshToday()
+    expect(store.backupStatus.daysSince).toBe(14)
+    expect(store.backupStatus.tone).toBe('gentle')
+    expect(store.backupStatus.showReminder).toBe(true)
+
+    await store.dismissBackupPrompt()
+    expect(store.backupStatus.showReminder).toBe(false)
+    expect(store.settings.backupPromptDismissedDate).toBe('2026-12-15')
+
+    // 点过之后 7 天内不再出现，第 7 天恢复
+    clockAt(21)
+    store.refreshToday()
+    expect(store.backupStatus.showReminder).toBe(false)
+    clockAt(22)
+    store.refreshToday()
+    expect(store.backupStatus.showReminder).toBe(true)
+
+    // 30 天：换成更轻的口气
+    clockAt(31)
+    store.refreshToday()
+    expect(store.backupStatus.tone).toBe('softer')
+
+    // 再导出一次后回到安静状态
+    await store.exportSnapshot()
+    expect(store.backupStatus.tone).toBe('none')
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.settings.lastExportAt).toMatch(/^2026-12-31T09:00:00/)
   })
 })
