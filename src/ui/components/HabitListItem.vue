@@ -194,6 +194,28 @@ function onCheck() {
 
 .habit-item__checked-icon {
   color: #07c160;
+  animation: habit-check-pop 0.42s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes habit-check-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) rotate(-12deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.18) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .habit-item__checked-icon {
+    animation: none;
+  }
 }
 
 .habit-item__rested-icon {

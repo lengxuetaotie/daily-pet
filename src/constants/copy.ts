@@ -85,6 +85,7 @@ export const FEEDBACK_COPY = {
   feedButtonOne: (foodName: string) => `喂一份${foodName}`,
   feedButtonGeneric: '喂一份',
   goShop: '进入商城',
+  intimacyLabel: '亲密度',
 } as const
 
 /** 打卡拦截原因 → 用户可读提示 */
@@ -285,8 +286,7 @@ export const SETTINGS_PET_COPY = {
 } as const
 
 export const PET_COPY = {
-  eyebrow: '养成',
-  stageLocked: (label: string) => `阶段 1 · ${label}（未解锁）`,
+  eyebrow: '养成',  stageLocked: (label: string) => `阶段 1 · ${label}（未解锁）`,
   stage: (index: number, label: string) => `阶段 ${index + 1} · ${label}`,
   lastCheckin: (date: string) => `最后打卡：${date}`,
   noCheckin: '还没有打卡记录',
@@ -315,4 +315,10 @@ export const PET_COPY = {
   ownedTitle: '已拥有装饰',
   ownedEmpty: '还没有装饰，商城里有 3 个基础款，只花星星不影响成长。',
   equippedTag: '佩戴中',
+} as const
+
+/** 进阶仪式：光效期间只出现极短的两行字 */
+export const STAGE_UP_COPY = {
+  badge: '阶段解锁',
+  subtitle: EMOTION_COPY.evolution,
 } as const

@@ -136,10 +136,12 @@ const eyesClosed = computed(() => props.mood === 'sad' || props.mood === 'down')
         />
       </template>
       <template v-else>
-        <ellipse :cx="60 - face.eyeGap" :cy="face.eyeY" :rx="face.eyeRx" :ry="face.eyeRx * 1.25" fill="#1f3d2c" />
-        <ellipse :cx="60 + face.eyeGap" :cy="face.eyeY" :rx="face.eyeRx" :ry="face.eyeRx * 1.25" fill="#1f3d2c" />
-        <circle :cx="60 - face.eyeGap - 1.2" :cy="face.eyeY - 1.4" r="1" fill="#fff" />
-        <circle :cx="60 + face.eyeGap - 1.2" :cy="face.eyeY - 1.4" r="1" fill="#fff" />
+        <g class="pet-art__eyes">
+          <ellipse :cx="60 - face.eyeGap" :cy="face.eyeY" :rx="face.eyeRx" :ry="face.eyeRx * 1.25" fill="#1f3d2c" />
+          <ellipse :cx="60 + face.eyeGap" :cy="face.eyeY" :rx="face.eyeRx" :ry="face.eyeRx * 1.25" fill="#1f3d2c" />
+          <circle :cx="60 - face.eyeGap - 1.2" :cy="face.eyeY - 1.4" r="1" fill="#fff" />
+          <circle :cx="60 + face.eyeGap - 1.2" :cy="face.eyeY - 1.4" r="1" fill="#fff" />
+        </g>
       </template>
 
       <ellipse :cx="60 - face.cheekGap" :cy="face.cheekY" :rx="5" :ry="3" fill="#ff9d9d" opacity="0.45" />
@@ -222,5 +224,34 @@ const eyesClosed = computed(() => props.mood === 'sad' || props.mood === 'down')
 
 .pet-art--mood-sad {
   filter: grayscale(0.7) saturate(0.4);
+}
+
+/* 眨眼只做 transform，避免触发布局 */
+.pet-art__eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pet-blink 4.8s ease-in-out infinite;
+}
+
+@keyframes pet-blink {
+  0%,
+  92%,
+  96%,
+  100% {
+    transform: scaleY(1);
+  }
+  94% {
+    transform: scaleY(0.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-art {
+    transition: none;
+  }
+
+  .pet-art__eyes {
+    animation: none;
+  }
 }
 </style>

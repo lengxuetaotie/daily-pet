@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import type { Habit } from '@/domain/types'
@@ -25,9 +25,16 @@ import MakeupPopup from '@/ui/components/MakeupPopup.vue'
 import PetAvatar from '@/ui/components/PetAvatar.vue'
 import ScoreBreakdownList from '@/ui/components/ScoreBreakdownList.vue'
 import SectionCard from '@/ui/components/SectionCard.vue'
+import FeedFlyFx from '@/ui/components/effects/FeedFlyFx.vue'
+import ScorePopFx from '@/ui/components/effects/ScorePopFx.vue'
+import StageUpFx from '@/ui/components/effects/StageUpFx.vue'
 import { useFeedback } from '@/ui/composables/useFeedback'
+import { useReducedMotion } from '@/ui/composables/useReducedMotion'
 import { useTodayLabel } from '@/ui/composables/useToday'
-import { MOOD_LABELS, STAGE_LABELS } from '@/constants/score'
+import { buildFeedFx, buildScoreFx, type FeedFxParticle, type ScoreFxLine } from '@/ui/effects/feedback'
+import { haptic } from '@/platform'
+import type { ScoreBreakdownItem } from '@/domain/economy'
+import { MOOD_LABELS, SCORE_ITEM_LABELS, STAGE_LABELS } from '@/constants/score'
 import { ROUTE_PATHS } from '@/constants/tabs'
 
 const app = useAppStore()
@@ -57,6 +64,80 @@ const progressLabel = computed(() =>
 )
 const petName = computed(() => app.pet?.name ?? app.settings.petName)
 const subtitle = computed(() => HOME_COPY.subtitle(petName.value))
+
+const reducedMotion = useReducedMotion()
+const scoreFxLines = ref<ScoreFxLine[]>([])
+const scoreFxNonce = ref(0)
+const feedParticles = ref<FeedFxParticle[]>([])
+const feedFxNonce = ref(0)
+const feedIcon = ref('smile-o')
+const petEffect = ref<'none' | 'chew' | 'satisfied'>('none')
+const stageFxVisible = ref(false)
+const stageFxLabel = ref('')
+
+const intimacyPercent = computed(() => {
+  const progress = projection.value.stageProgress.intimacy
+  if (!progress || progress.target <= 0) return 100
+  return Math.max(0, Math.min(100, Math.round((progress.current / progress.target) * 100)))
+})
+
+const effectTimers: number[] = []
+function schedule(fn: () => void, ms: number) {
+  effectTimers.push(window.setTimeout(fn, ms))
+}
+onBeforeUnmount(() => {
+  effectTimers.forEach((id) => window.clearTimeout(id))
+  effectTimers.length = 0
+})
+
+/** 得分飘字：基础分 → 全勤 → 连续加成，逐行递进 */
+function playScoreFx(items: readonly ScoreBreakdownItem[], delta: number) {
+  if (reducedMotion.value) return
+  const lines = buildScoreFx({
+    items: items.map((item) => ({
+      key: item.key,
+      label: SCORE_ITEM_LABELS[item.key],
+      points: item.points,
+      applied: item.applied,
+    })),
+    delta,
+    reduced: false,
+  })
+  if (lines.length === 0) return
+  scoreFxLines.value = lines
+  scoreFxNonce.value += 1
+  schedule(() => {
+    scoreFxLines.value = []
+  }, 1500)
+}
+
+/** 喂食动效：食物飞入 → 咀嚼 → 满足，全程不阻塞下一次点击 */
+function playFeedFx(fed: number, icon: string) {
+  if (reducedMotion.value || fed <= 0) return
+  feedIcon.value = icon
+  feedParticles.value = buildFeedFx({ fed, reduced: false })
+  feedFxNonce.value += 1
+  petEffect.value = 'chew'
+  schedule(() => {
+    petEffect.value = 'satisfied'
+  }, 480)
+  schedule(() => {
+    petEffect.value = 'none'
+  }, 1500)
+  schedule(() => {
+    feedParticles.value = []
+  }, 1000)
+}
+
+/** 进阶仪式：全屏光效只播一次，不接管指针事件 */
+function playStageUp() {
+  if (reducedMotion.value) return
+  stageFxLabel.value = STAGE_LABELS[projection.value.stageIndex] ?? STAGE_LABELS[0]
+  stageFxVisible.value = true
+  schedule(() => {
+    stageFxVisible.value = false
+  }, 1900)
+}
 
 function progressFor(habit: Habit) {
   return projection.value.habitProgressById[habit.id] ?? defaultHabitProgress(habit)
@@ -123,6 +204,7 @@ async function dismissRestock() {
 
 async function handleFeed() {
   const times = feedTimes.value
+  const foodIcon = app.feeding.nextFood?.icon ?? 'smile-o'
   let fed = 0
   let gained = 0
   let foodName = ''
@@ -138,7 +220,11 @@ async function handleFeed() {
     foodName = result.foodName
   }
 
-  if (fed > 0) show(FEEDBACK_COPY.feed(fed, foodName, gained))
+  if (fed > 0) {
+    void haptic(fed > 1 ? 'medium' : 'light')
+    playFeedFx(fed, foodIcon)
+    show(FEEDBACK_COPY.feed(fed, foodName, gained))
+  }
 }
 
 function openCreate() {
@@ -184,6 +270,7 @@ async function handleCheck(habitId: string) {
 
   // 计数型未达标：只推进次数，不发分
   if (!habitProgress.completedToday) {
+    void haptic('light')
     show(FEEDBACK_COPY.countProgress(habitProgress.current, habitProgress.target), 'info')
     return
   }
@@ -193,8 +280,13 @@ async function handleCheck(habitId: string) {
       ? ` +${delta} 分，今日共 ${breakdown.total} 分。`
       : ` 今日 ${breakdown.total} 分已结算。`
 
+  const stageUp = projection.value.reachedStageCount > stageBefore
+  playScoreFx(breakdown.items, delta)
+  void haptic(stageUp || delta > 0 ? 'medium' : 'light')
+  if (stageUp) playStageUp()
+
   // 情绪节点优先：进阶 / 回归切到温柔档，其余保持轻搞怪
-  if (projection.value.reachedStageCount > stageBefore) {
+  if (stageUp) {
     show(`${EMOTION_COPY.evolution}${pointsNote}`)
     return
   }
@@ -226,8 +318,11 @@ async function handleCheck(habitId: string) {
         :mood="projection.mood"
         :stage-index="projection.stageIndex"
         :decoration="projection.equippedDecoration"
+        :effect="petEffect"
         size="sm"
       />
+      <FeedFlyFx :nonce="feedFxNonce" :particles="feedParticles" :icon="feedIcon" />
+      <ScorePopFx :nonce="scoreFxNonce" :lines="scoreFxLines" />
       <span class="hero-card__main">
         <span class="hero-card__name">{{ petName }}</span>
         <span class="hero-card__meta">{{ MOOD_LABELS[projection.mood] }} · {{ stageText }}</span>
@@ -313,6 +408,19 @@ async function handleCheck(habitId: string) {
         <span class="progress-chip">{{ feeding.inventoryTotal }} 份存粮</span>
       </template>
 
+      <div class="feed-intimacy">
+        <div class="feed-intimacy__head">
+          <span>{{ FEEDBACK_COPY.intimacyLabel }}</span>
+          <strong>{{ projection.intimacy }}</strong>
+        </div>
+        <div class="feed-intimacy__track">
+          <span
+            class="feed-intimacy__fill"
+            :style="{ transform: `scaleX(${intimacyPercent / 100})` }"
+          />
+        </div>
+      </div>
+
       <div v-if="stockChips.length > 0" class="feed-stock">
         <span v-for="food in stockChips" :key="food.id" class="feed-stock__chip">
           <van-icon :name="food.icon" />
@@ -361,11 +469,14 @@ async function handleCheck(habitId: string) {
       :used-by-month="projection.makeupUsedByMonth"
       @submit="handleMakeup"
     />
+
+    <StageUpFx :show="stageFxVisible" :stage-label="stageFxLabel" />
   </section>
 </template>
 
 <style scoped>
 .hero-card {
+  position: relative;
   display: flex;
   width: calc(100% - 32px);
   align-items: center;
@@ -406,6 +517,48 @@ async function handleCheck(habitId: string) {
 
 .hero-card__arrow {
   color: #c8c9cc;
+}
+
+.feed-intimacy {
+  margin-bottom: 12px;
+}
+
+.feed-intimacy__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: #646566;
+  font-size: 12px;
+}
+
+.feed-intimacy__head strong {
+  color: #f2662f;
+  font-size: 14px;
+}
+
+.feed-intimacy__track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #f2f3f5;
+}
+
+.feed-intimacy__fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ffb199, #f2662f);
+  transform-origin: left center;
+  transition: transform 0.45s cubic-bezier(0.22, 0.61, 0.36, 1);
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feed-intimacy__fill {
+    transition: none;
+  }
 }
 
 .progress-chip {

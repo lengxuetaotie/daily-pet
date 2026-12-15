@@ -4,5 +4,6 @@
  */
 export * from './clock'
 export * from './file'
+export * from './haptics'
 export * from './id'
 export * from './notifications'
