@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
+import { describeHabitGoal } from '@/domain/habits'
 import type { Habit } from '@/domain/types'
 import { APP_VERSION } from '@/constants/app'
 import { useAppStore, type ImportPlan } from '@/stores/useAppStore'
@@ -132,7 +133,11 @@ async function handleHabitSubmit(draft: HabitDraft) {
 
   if (!result.ok) {
     show(
-      result.reason === 'invalid_name' ? '习惯名称需为 1-12 个字' : '最多只能创建 3 个习惯',
+      result.reason === 'invalid_name'
+        ? '习惯名称需为 1-12 个字'
+        : result.reason === 'invalid_target'
+          ? '目标次数不在允许范围内'
+          : '最多只能创建 3 个习惯',
       'error',
     )
     return
@@ -242,7 +247,10 @@ async function confirmImport() {
           >
             <van-icon :name="habit.icon" size="16" />
           </span>
-          <span class="habit-manage__name">{{ habit.name }}</span>
+          <span class="habit-manage__name">
+            {{ habit.name }}
+            <small class="habit-manage__goal">{{ describeHabitGoal(habit) }}</small>
+          </span>
           <button class="habit-manage__action" type="button" @click="openEditHabit(habit)">
             编辑
           </button>
@@ -418,6 +426,13 @@ async function confirmImport() {
   font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.habit-manage__goal {
+  margin-left: 6px;
+  color: #969799;
+  font-size: 11px;
+  font-weight: 400;
 }
 
 .habit-manage__action {

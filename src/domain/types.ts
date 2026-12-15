@@ -16,6 +16,9 @@ export interface PetState {
   // 无 level / exp 字段：阶段与亲密度均为派生值，避免双写不一致
 }
 
+/** 习惯类型：每日布尔 / 每日计数 / 每周目标 */
+export type HabitType = 'daily' | 'count' | 'weekly'
+
 export interface Habit {
   id: string
   name: string
@@ -24,6 +27,10 @@ export interface Habit {
   color: string
   /** 0..2，受上限 3 约束 */
   order: number
+  /** 类型；旧数据缺省按 'daily' 处理 */
+  type?: HabitType
+  /** 目标次数：count 为每日次数，weekly 为每周次数；daily 忽略 */
+  target?: number
   createdAt: ISODateTime
   /** 归档不删除，保护历史统计 */
   archivedAt: ISODateTime | null
@@ -97,6 +104,15 @@ export type AppEvent =
       date: LocalDate
       /** 佩戴的装饰；null 表示摘下。纯外观，不影响任何成长数值 */
       decorationId: string | null
+      createdAt: ISODateTime
+    }
+  | {
+      id: string
+      kind: 'habitProgress'
+      date: LocalDate
+      habitId: string
+      /** 本次增加的次数，固定为 1；只服务计数型习惯，不发分、不写 checkin */
+      delta: number
       createdAt: ISODateTime
     }
   | {

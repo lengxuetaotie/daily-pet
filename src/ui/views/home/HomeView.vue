@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import type { Habit } from '@/domain/types'
+import { defaultHabitProgress } from '@/domain/habitProgress'
 import { monthKeyOf } from '@/domain/calendar'
 import { FOODS } from '@/config/commerce'
 import { MAKEUP_CONFIG } from '@/config/makeup'
@@ -28,8 +29,24 @@ const editingHabit = ref<Habit | null>(null)
 
 const projection = computed(() => app.projection)
 const activeHabits = computed(() => app.activeHabits)
-const completedIds = computed(() => new Set(projection.value.todayCompletedHabitIds))
+const requiredCount = computed(() => projection.value.todayRequiredHabitIds.length)
+const completedCount = computed(() => {
+  const required = new Set(projection.value.todayRequiredHabitIds)
+  return projection.value.todayCompletedHabitIds.filter((id) => required.has(id)).length
+})
+const restedCount = computed(
+  () =>
+    activeHabits.value.filter((habit) => !projection.value.habitProgressById[habit.id]?.requiredToday)
+      .length,
+)
+const progressLabel = computed(() =>
+  requiredCount.value === 0 ? '今日无需打卡' : `${completedCount.value} / ${requiredCount.value}`,
+)
 const petName = computed(() => app.pet?.name ?? app.settings.petName)
+
+function progressFor(habit: Habit) {
+  return projection.value.habitProgressById[habit.id] ?? defaultHabitProgress(habit)
+}
 const stageText = computed(() => {
   if (projection.value.reachedStageCount === 0) return '成长中 · 阶段 1'
   return `${STAGE_LABELS[projection.value.stageIndex]} · 阶段 ${projection.value.stageIndex + 1}`
@@ -41,6 +58,7 @@ const CHECKIN_ERRORS: Record<string, string> = {
   habit_archived: '该习惯已归档',
   already_checked: '今天已经打过卡了',
   no_active_habits: '先创建一个习惯再打卡',
+  weekly_goal_met: '本周目标已完成，本周不用再打卡',
 }
 
 const FEED_ERRORS: Record<string, string> = {
@@ -138,7 +156,11 @@ async function handleSubmit(draft: HabitDraft) {
 
   if (!result.ok) {
     show(
-      result.reason === 'invalid_name' ? '习惯名称需为 1-12 个字' : '最多只能创建 3 个习惯',
+      result.reason === 'invalid_name'
+        ? '习惯名称需为 1-12 个字'
+        : result.reason === 'invalid_target'
+          ? '目标次数不在允许范围内'
+          : '最多只能创建 3 个习惯',
       'error',
     )
     return
@@ -156,13 +178,28 @@ async function handleCheck(habitId: string) {
     return
   }
 
-  const { delta, completedHabits, activeHabits: activeCount, breakdown } = result.settlement
+  const { delta, completedHabits, activeHabits: activeCount, breakdown, habitProgress } =
+    result.settlement
+
+  // 计数型未达标：只推进次数，不发分
+  if (!habitProgress.completedToday) {
+    show(`已记 ${habitProgress.current} / ${habitProgress.target} 次，继续就好`, 'info')
+    return
+  }
+
+  const goalNote =
+    habitProgress.type === 'count'
+      ? `今天 ${habitProgress.current} / ${habitProgress.target} 次 · `
+      : habitProgress.type === 'weekly'
+        ? `本周 ${habitProgress.weekCurrent} / ${habitProgress.weekTarget} 次 · `
+        : ''
+
   if (delta > 0 && completedHabits >= activeCount) {
-    show(`+${delta} 分 · 今日全勤，共 ${breakdown.total} 分`)
+    show(`${goalNote}+${delta} 分 · 今日全勤，共 ${breakdown.total} 分`)
   } else if (delta > 0) {
-    show(`+${delta} 分 · 今日已得 ${breakdown.total} 分`)
+    show(`${goalNote}+${delta} 分 · 今日已得 ${breakdown.total} 分`)
   } else {
-    show(`打卡成功 · 今日积分已结算 ${breakdown.total} 分`)
+    show(`${goalNote}今日积分已结算 ${breakdown.total} 分`)
   }
 }
 </script>
@@ -215,9 +252,7 @@ async function handleCheck(habitId: string) {
 
     <SectionCard title="今日打卡" subtitle="每天结算一次，单日上限 35 分">
       <template #extra>
-        <span class="progress-chip">
-          {{ projection.todayCompletedHabitIds.length }} / {{ activeHabits.length }}
-        </span>
+        <span class="progress-chip">{{ progressLabel }}</span>
       </template>
 
       <template v-if="activeHabits.length > 0">
@@ -225,9 +260,14 @@ async function handleCheck(habitId: string) {
           v-for="habit in activeHabits"
           :key="habit.id"
           :habit="habit"
-          :checked="completedIds.has(habit.id)"
+          :progress="progressFor(habit)"
+          :checked="projection.todayCompletedHabitIds.includes(habit.id)"
           @check="handleCheck"
         />
+
+        <p v-if="restedCount > 0" class="habit-rested-hint">
+          有 {{ restedCount }} 个周目标习惯本周已达标，本周内不再计入待办。
+        </p>
 
         <div class="habit-actions">
           <van-button
@@ -369,6 +409,13 @@ async function handleCheck(habitId: string) {
   display: flex;
   justify-content: center;
   margin-top: 14px;
+}
+
+.habit-rested-hint {
+  margin: 12px 0 0;
+  color: #969799;
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .habit-actions__hint {

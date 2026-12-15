@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
-import { isValidHabitName } from '@/domain/habits'
-import type { Habit } from '@/domain/types'
+import {
+  DEFAULT_HABIT_TARGET,
+  HABIT_TARGET_RANGE,
+  isValidHabitName,
+  isValidHabitTarget,
+  resolveHabitTarget,
+  resolveHabitType,
+} from '@/domain/habits'
+import type { Habit, HabitType } from '@/domain/types'
 
 import {
   DEFAULT_HABIT_COLOR,
@@ -15,7 +22,15 @@ export interface HabitDraft {
   name: string
   icon: string
   color: string
+  type: HabitType
+  target: number
 }
+
+const TYPE_OPTIONS: { value: HabitType; label: string; hint: string }[] = [
+  { value: 'daily', label: '每日一次', hint: '打一次卡就算当天完成' },
+  { value: 'count', label: '每日计数', hint: '完成 N 次才算当天完成' },
+  { value: 'weekly', label: '每周目标', hint: '一周完成 N 次，达标后本周不再计入待办' },
+]
 
 const props = defineProps<{
   show: boolean
@@ -30,6 +45,13 @@ const emit = defineEmits<{
 const name = ref('')
 const icon = ref<string>(DEFAULT_HABIT_ICON)
 const color = ref<string>(DEFAULT_HABIT_COLOR)
+const type = ref<HabitType>('daily')
+const target = ref<number>(DEFAULT_HABIT_TARGET.daily)
+
+const targetRange = computed(() => HABIT_TARGET_RANGE[type.value])
+const typeHint = computed(
+  () => TYPE_OPTIONS.find((option) => option.value === type.value)?.hint ?? '',
+)
 
 watch(
   () => [props.show, props.habit] as const,
@@ -38,9 +60,17 @@ watch(
     name.value = props.habit?.name ?? ''
     icon.value = props.habit?.icon ?? DEFAULT_HABIT_ICON
     color.value = props.habit?.color ?? DEFAULT_HABIT_COLOR
+    type.value = props.habit ? resolveHabitType(props.habit) : 'daily'
+    target.value = props.habit ? resolveHabitTarget(props.habit) : DEFAULT_HABIT_TARGET.daily
   },
   { immediate: true },
 )
+
+function setType(next: HabitType) {
+  if (next === type.value) return
+  type.value = next
+  target.value = DEFAULT_HABIT_TARGET[next]
+}
 
 function close() {
   emit('update:show', false)
@@ -48,7 +78,14 @@ function close() {
 
 function submit() {
   if (!isValidHabitName(name.value)) return
-  emit('submit', { name: name.value, icon: icon.value, color: color.value })
+  if (!isValidHabitTarget(type.value, target.value)) return
+  emit('submit', {
+    name: name.value,
+    icon: icon.value,
+    color: color.value,
+    type: type.value,
+    target: type.value === 'daily' ? 1 : target.value,
+  })
 }
 </script>
 
@@ -78,6 +115,37 @@ function submit() {
         show-word-limit
         clearable
       />
+
+      <div class="habit-editor__section">
+        <p class="habit-editor__section-title">类型</p>
+        <div class="habit-editor__types">
+          <button
+            v-for="option in TYPE_OPTIONS"
+            :key="option.value"
+            class="habit-editor__type"
+            :class="{ 'habit-editor__type--active': type === option.value }"
+            type="button"
+            @click="setType(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+        <p class="habit-editor__hint">{{ typeHint }}</p>
+        <div v-if="type !== 'daily'" class="habit-editor__target">
+          <span class="habit-editor__target-label">
+            {{ type === 'count' ? '每天目标' : '每周目标' }}
+          </span>
+          <van-stepper
+            v-model="target"
+            :min="targetRange.min"
+            :max="targetRange.max"
+            integer
+            button-size="26"
+            input-width="36"
+          />
+          <span class="habit-editor__target-unit">次</span>
+        </div>
+      </div>
 
       <div class="habit-editor__section">
         <p class="habit-editor__section-title">图标</p>
@@ -115,7 +183,13 @@ function submit() {
 
       <div class="habit-editor__actions">
         <van-button block plain round @click="close">取消</van-button>
-        <van-button block round type="primary" :disabled="!isValidHabitName(name)" @click="submit">
+        <van-button
+          block
+          round
+          type="primary"
+          :disabled="!isValidHabitName(name) || !isValidHabitTarget(type, target)"
+          @click="submit"
+        >
           保存
         </van-button>
       </div>
@@ -164,6 +238,53 @@ function submit() {
 
 .habit-editor__section-title {
   margin: 0 0 10px;
+  color: #646566;
+  font-size: 13px;
+}
+
+.habit-editor__types {
+  display: flex;
+  gap: 8px;
+}
+
+.habit-editor__type {
+  flex: 1;
+  padding: 9px 4px;
+  border: 1px solid #ebedf0;
+  border-radius: 12px;
+  background: #fff;
+  color: #646566;
+  font: inherit;
+  font-size: 13px;
+}
+
+.habit-editor__type--active {
+  border-color: #07c160;
+  background: rgba(7, 193, 96, 0.08);
+  color: #07a854;
+  font-weight: 600;
+}
+
+.habit-editor__hint {
+  margin: 8px 0 0;
+  color: #969799;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.habit-editor__target {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.habit-editor__target-label {
+  color: #323233;
+  font-size: 13px;
+}
+
+.habit-editor__target-unit {
   color: #646566;
   font-size: 13px;
 }

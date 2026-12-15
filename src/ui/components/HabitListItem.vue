@@ -1,16 +1,57 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
+import type { HabitDayProgress } from '@/domain/habitProgress'
 import type { Habit } from '@/domain/types'
 
 const props = defineProps<{
   habit: Habit
+  progress: HabitDayProgress
   checked: boolean
   pending?: boolean
 }>()
 
 const emit = defineEmits<{ check: [habitId: string] }>()
 
+const isCount = computed(() => props.progress.type === 'count')
+const isWeekly = computed(() => props.progress.type === 'weekly')
+
+/** 计数看今天、周目标看本周，进度条只做展示 */
+const percent = computed(() => {
+  const { type, current, target, weekCurrent, weekTarget } = props.progress
+  if (type === 'count') return Math.min(100, Math.round((current / target) * 100))
+  if (type === 'weekly') {
+    const total = weekTarget ?? target
+    return total <= 0 ? 0 : Math.min(100, Math.round(((weekCurrent ?? 0) / total) * 100))
+  }
+  return props.checked ? 100 : 0
+})
+
+const meta = computed(() => {
+  const progress = props.progress
+  if (progress.type === 'count') {
+    return progress.completedToday
+      ? `今天 ${progress.target} / ${progress.target} 次 · 已完成`
+      : `今天 ${progress.current} / ${progress.target} 次`
+  }
+  if (progress.type === 'weekly') {
+    const base = `本周 ${progress.weekCurrent ?? 0} / ${progress.weekTarget ?? progress.target} 次`
+    if (progress.completedToday) return `${base} · 今天已完成`
+    if (!progress.requiredToday) return `${base} · 本周目标已完成`
+    return base
+  }
+  return props.checked ? '今日已完成' : '点击完成打卡'
+})
+
+const actionLabel = computed(() => {
+  if (!isCount.value) return '打卡'
+  // 目标被调低后当前次数可能已接近目标，最后一次提示「完成」更直观
+  return props.progress.current + 1 >= props.progress.target ? '完成' : '+1'
+})
+const doneForNow = computed(() => props.checked || !props.progress.requiredToday)
+
 function onCheck() {
-  if (props.checked || props.pending) return
+  if (doneForNow.value || props.pending) return
   emit('check', props.habit.id)
 }
 </script>
@@ -18,9 +59,9 @@ function onCheck() {
 <template>
   <button
     class="habit-item"
-    :class="{ 'habit-item--checked': checked }"
+    :class="{ 'habit-item--checked': checked, 'habit-item--rested': !progress.requiredToday }"
     type="button"
-    :disabled="checked || pending"
+    :disabled="doneForNow || pending"
     @click="onCheck"
   >
     <span
@@ -31,12 +72,21 @@ function onCheck() {
     </span>
     <span class="habit-item__main">
       <span class="habit-item__name">{{ habit.name }}</span>
-      <span class="habit-item__meta">{{ checked ? '今日已完成' : '点击完成打卡' }}</span>
+      <span class="habit-item__meta">{{ meta }}</span>
+      <span v-if="isCount || isWeekly" class="habit-item__bar">
+        <span class="habit-item__bar-fill" :style="{ width: `${percent}%` }" />
+      </span>
     </span>
     <span class="habit-item__action">
       <van-icon v-if="checked" name="checked" size="20" class="habit-item__checked-icon" />
+      <van-icon
+        v-else-if="!progress.requiredToday"
+        name="passed"
+        size="20"
+        class="habit-item__rested-icon"
+      />
       <span v-else-if="pending" class="habit-item__pending">…</span>
-      <span v-else class="habit-item__pill">打卡</span>
+      <span v-else class="habit-item__pill">{{ actionLabel }}</span>
     </span>
   </button>
 </template>
@@ -71,6 +121,28 @@ function onCheck() {
 .habit-item--checked {
   border-color: rgba(7, 193, 96, 0.24);
   background: rgba(7, 193, 96, 0.08);
+}
+
+.habit-item--rested {
+  background: #fbfcfd;
+}
+
+.habit-item__bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #ebedf0;
+}
+
+.habit-item__bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #07c160;
+  transition: width 0.2s ease;
 }
 
 .habit-item__icon {
@@ -122,6 +194,10 @@ function onCheck() {
 
 .habit-item__checked-icon {
   color: #07c160;
+}
+
+.habit-item__rested-icon {
+  color: #c8c9cc;
 }
 
 .habit-item__pending {

@@ -4,7 +4,8 @@ import type { SnapshotEnvelope } from './serialize'
 
 /**
  * schemaVersion 升级链入口。
- * 当前只有 v1；后续新增版本时在此按 v1→v2→… 单步升级，保证老文件始终可进新版本。
+ * v1 → v2 为纯新增：习惯的 type / target 与 habitProgress 事件都是可选项，
+ * v1 文件原样通过校验即可回放（旧习惯按 daily 处理），无需改写数据。
  */
 export function migrateEnvelope(envelope: SnapshotEnvelope): SnapshotEnvelope {
   if (envelope.schemaVersion > SCHEMA_VERSION) {

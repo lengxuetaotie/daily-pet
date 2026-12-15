@@ -1,6 +1,7 @@
 import { resolveMood } from './appearance'
 import { monthKeyOf } from './calendar'
 import { buildScoreBreakdown, ECONOMY, type ScoreBreakdown } from './economy'
+import { computeHabitDayState, type HabitDayProgress } from './habitProgress'
 import { listActiveHabits } from './habits'
 import { projectInventory, type InventoryBatch } from './inventory'
 import { countMakeupCards } from './makeup'
@@ -34,6 +35,10 @@ export interface AppProjection {
   totalCheckinEvents: number
   checkinDates: LocalDate[]
   todayCompletedHabitIds: string[]
+  /** 今天仍需完成（计入全勤分母）的习惯；周目标提前达标的习惯不在其中 */
+  todayRequiredHabitIds: string[]
+  /** 各启用习惯的今日进度（days / count / weekly） */
+  habitProgressById: Record<string, HabitDayProgress>
   todayPoints: number
   intimacy: number
   balance: number
@@ -104,13 +109,10 @@ export function projectAppState(input: ProjectionInput): AppProjection {
 
   const activeHabits = listActiveHabits(habits)
   const activeHabitIds = activeHabits.map((habit) => habit.id)
-  const activeIdSet = new Set(activeHabitIds)
 
-  const todayEvents = events.filter(
-    (event): event is Extract<AppEvent, { kind: 'checkin' }> =>
-      event.date === today && event.kind === 'checkin' && activeIdSet.has(event.habitId),
-  )
-  const todayCompletedHabitIds = [...new Set(todayEvents.map((event) => event.habitId))]
+  const todayHabitState = computeHabitDayState({ habits, events, date: today })
+  const todayCompletedHabitIds = todayHabitState.completedIds
+  const todayRequiredHabitIds = todayHabitState.requiredIds
   const todayPoints = events.reduce(
     (sum, event) => (event.kind === 'checkin' && event.date === today ? sum + event.intimacy : sum),
     0,
@@ -167,6 +169,9 @@ export function projectAppState(input: ProjectionInput): AppProjection {
         break
       case 'appearanceSeen':
         break
+      case 'habitProgress':
+        // 只推进计数型习惯的今日进度：不发分、不加亲密度、不算打卡天数
+        break
     }
   }
 
@@ -205,8 +210,8 @@ export function projectAppState(input: ProjectionInput): AppProjection {
         }
 
   const todayBreakdown = buildScoreBreakdown(
-    todayCompletedHabitIds.length,
-    activeHabitIds.length,
+    todayHabitState.completedRequiredIds.length,
+    todayRequiredHabitIds.length,
     currentStreak,
   )
 
@@ -218,6 +223,8 @@ export function projectAppState(input: ProjectionInput): AppProjection {
     totalCheckinEvents,
     checkinDates: [...allCheckinDates].sort(),
     todayCompletedHabitIds,
+    todayRequiredHabitIds,
+    habitProgressById: todayHabitState.byId,
     todayPoints,
     intimacy,
     balance,

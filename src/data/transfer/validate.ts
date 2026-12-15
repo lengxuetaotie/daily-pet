@@ -1,5 +1,10 @@
 import { isValidLocalDate } from '@/domain/calendar'
 import { ECONOMY } from '@/domain/economy'
+import {
+  HABIT_TARGET_RANGE,
+  isHabitType,
+  isValidHabitTarget,
+} from '@/domain/habits'
 import { isValidReminderTime, SCHEMA_VERSION } from '@/domain/settings'
 import type { Mood } from '@/domain/types'
 
@@ -30,6 +35,7 @@ const KNOWN_EVENT_KINDS = new Set([
   'decorationPurchase',
   'makeupCardGrant',
   'decorationEquip',
+  'habitProgress',
 ])
 const MOODS = new Set<Mood>(['happy', 'normal', 'down', 'sad'])
 const GRANT_SOURCES = new Set(['onboarding', 'milestone', 'evolution'])
@@ -129,6 +135,23 @@ function validateHabits(value: unknown, errors: string[]): Set<string> {
     if (!isNonEmptyString(habit.createdAt)) errors.push(`habits[${index}].createdAt 非法`)
     if (habit.archivedAt !== null && !isNonEmptyString(habit.archivedAt)) {
       errors.push(`habits[${index}].archivedAt 非法`)
+    }
+    // type / target 为 v2 新增的可选字段：旧备份缺失时按每日布尔型兼容
+    if (habit.type !== undefined && !isHabitType(habit.type)) {
+      errors.push(`habits[${index}].type 非法`)
+    } else if (habit.type === 'count' || habit.type === 'weekly') {
+      if (habit.target === undefined) {
+        errors.push(`habits[${index}] 缺少目标次数`)
+      } else if (!isValidHabitTarget(habit.type, habit.target)) {
+        errors.push(
+          `habits[${index}].target 超出范围（${HABIT_TARGET_RANGE[habit.type].min}-${HABIT_TARGET_RANGE[habit.type].max}）`,
+        )
+      }
+    } else if (
+      habit.target !== undefined &&
+      !isValidHabitTarget('daily', habit.target)
+    ) {
+      errors.push(`habits[${index}].target 非法`)
     }
     if (habit.archivedAt === null) activeCount += 1
   })
@@ -306,6 +329,17 @@ function validateEvents(value: unknown, habitIds: Set<string>, errors: string[])
       case 'appearanceSeen': {
         if (typeof event.mood !== 'string' || !MOODS.has(event.mood as Mood)) {
           errors.push(`events[${index}].mood 非法`)
+        }
+        break
+      }
+      case 'habitProgress': {
+        if (!isNonEmptyString(event.habitId) || !habitIds.has(event.habitId)) {
+          errors.push(`events[${index}] 引用了不存在的习惯`)
+          break
+        }
+        // 只记录单次 +1 的增量；上限防止异常文件写入夸张数值
+        if (!isPositiveInt(event.delta) || event.delta > HABIT_TARGET_RANGE.count.max) {
+          errors.push(`events[${index}].delta 非法`)
         }
         break
       }

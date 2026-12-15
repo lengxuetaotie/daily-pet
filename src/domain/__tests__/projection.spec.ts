@@ -12,6 +12,7 @@ import {
   makeGrant,
   makeHabit,
   makeMakeup,
+  makeProgress,
   makeStar,
 } from './fixtures'
 const habits = [makeHabit('h1', 0), makeHabit('h2', 1), makeHabit('h3', 2)]
@@ -214,5 +215,60 @@ describe('projectAppState', () => {
     })
     expect(removed.equippedDecoration).toBeNull()
     expect(removed.ownedDecorations).toEqual(['scarf', 'straw-hat'])
+  })
+
+  it('计数型进度只推进次数，不计分、不计天数与连续', () => {
+    const countingHabits = [makeHabit('h1', 0), makeHabit('h2', 1, { type: 'count', target: 3 })]
+    const events = [
+      makeCheckin('c1', '2026-12-15', 'h1', { intimacy: 15 }),
+      makeProgress('p1', '2026-12-15', 'h2'),
+      makeProgress('p2', '2026-12-15', 'h2'),
+    ]
+
+    const projection = projectAppState({ events, habits: countingHabits, today: '2026-12-15' })
+
+    expect(projection.todayPoints).toBe(15)
+    expect(projection.intimacy).toBe(15)
+    expect(projection.totalCheckinDays).toBe(1)
+    expect(projection.currentStreak).toBe(1)
+    expect(projection.todayCompletedHabitIds).toEqual(['h1'])
+    expect(projection.todayRequiredHabitIds).toEqual(['h1', 'h2'])
+    expect(projection.habitProgressById.h2).toMatchObject({
+      type: 'count',
+      current: 2,
+      target: 3,
+      completedToday: false,
+    })
+    expect(projection.todayBreakdown.total).toBe(15)
+  })
+
+  it('周目标提前达标后从今日待办与全勤分母中移除', () => {
+    const weeklyHabits = [
+      makeHabit('h1', 0),
+      makeHabit('w1', 1, { type: 'weekly', target: 1 }),
+    ]
+    const events = [
+      makeCheckin('c0', '2026-12-14', 'w1', { intimacy: 15 }),
+      makeCheckin('c1', '2026-12-15', 'h1', { intimacy: 15 }),
+    ]
+
+    const projection = projectAppState({ events, habits: weeklyHabits, today: '2026-12-15' })
+
+    expect(projection.todayRequiredHabitIds).toEqual(['h1'])
+    expect(projection.todayCompletedHabitIds).toEqual(['h1'])
+    expect(projection.habitProgressById.w1).toMatchObject({
+      weekCurrent: 1,
+      weekTarget: 1,
+      completedToday: false,
+      requiredToday: false,
+      weekSatisfiedBeforeToday: true,
+    })
+    // 今日只考核 h1，完成后仍按「基础 15 + 全勤 10」结算
+    expect(projection.todayBreakdown.total).toBe(25)
+    expect(projection.todayBreakdown.items.map((item) => item.applied)).toEqual([
+      true,
+      true,
+      false,
+    ])
   })
 })

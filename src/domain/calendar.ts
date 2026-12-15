@@ -60,6 +60,18 @@ export function monthKeyOf(date: LocalDate): string {
   return date.slice(0, 7)
 }
 
+/** 所在自然周的周一（周目标习惯的统计起点） */
+export function startOfWeek(date: LocalDate): LocalDate {
+  const parsed = parseLocalDateKey(date)
+  const offset = (parsed.getDay() + 6) % 7
+  return addDays(date, -offset)
+}
+
+/** 所在自然周的周日 */
+export function endOfWeek(date: LocalDate): LocalDate {
+  return addDays(startOfWeek(date), 6)
+}
+
 export interface MonthDay {
   date: LocalDate
   inMonth: boolean

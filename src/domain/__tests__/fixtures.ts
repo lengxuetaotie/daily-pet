@@ -1,12 +1,18 @@
-import type { AppEvent, Habit } from '@/domain/types'
+import type { AppEvent, Habit, HabitType } from '@/domain/types'
 
-export function makeHabit(id: string, order = 0, options: { archived?: boolean } = {}): Habit {
+export function makeHabit(
+  id: string,
+  order = 0,
+  options: { archived?: boolean; type?: HabitType; target?: number } = {},
+): Habit {
   return {
     id,
     name: `习惯-${id}`,
     icon: 'clock-o',
     color: '#07c160',
     order,
+    ...(options.type ? { type: options.type } : {}),
+    ...(options.target !== undefined ? { target: options.target } : {}),
     createdAt: '2026-01-01T08:00:00+08:00',
     archivedAt: options.archived ? '2026-01-02T08:00:00+08:00' : null,
   }
@@ -28,6 +34,23 @@ export function makeCheckin(
     balance: intimacy,
     createdAt: `${date}T09:00:00+08:00`,
     source: options.source ?? 'manual',
+  }
+}
+
+/** 计数型习惯的单次进度事件 */
+export function makeProgress(
+  id: string,
+  date: string,
+  habitId = 'habit-1',
+  delta = 1,
+): AppEvent {
+  return {
+    id,
+    kind: 'habitProgress',
+    date,
+    habitId,
+    delta,
+    createdAt: `${date}T08:30:00+08:00`,
   }
 }
 

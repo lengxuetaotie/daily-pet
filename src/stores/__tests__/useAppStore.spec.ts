@@ -451,4 +451,136 @@ describe('useAppStore', () => {
     expect(store.events.filter((event) => event.kind === 'star')).toHaveLength(2)
     expect(store.projection.stars).toBe(7)
   })
+
+  it('计数型习惯逐次推进，达标当次才发分且重开一致', async () => {
+    clockAt(15)
+    const store = freshStore()
+    await store.init()
+
+    const added = await store.addHabit({
+      name: '喝水',
+      icon: 'smile-o',
+      color: '#1989fa',
+      type: 'count',
+      target: 3,
+    })
+    if (!added.ok) return
+    await store.addHabit({ name: '早睡', icon: 'clock-o', color: '#07c160' })
+    await store.addHabit({ name: '读书', icon: 'bookmark-o', color: '#ff976a' })
+
+    const habitId = added.habit.id
+    expect(added.habit).toMatchObject({ type: 'count', target: 3 })
+
+    const first = await store.checkin(habitId)
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.settlement.delta).toBe(0)
+    expect(first.settlement.habitProgress).toMatchObject({ current: 1, completedToday: false })
+    expect(store.projection.todayPoints).toBe(0)
+    expect(store.projection.todayCompletedHabitIds).toEqual([])
+    expect(store.projection.habitProgressById[habitId]?.current).toBe(1)
+
+    await store.checkin(habitId)
+    const third = await store.checkin(habitId)
+    expect(third.ok).toBe(true)
+    if (!third.ok) return
+    expect(third.settlement.habitProgress).toMatchObject({ current: 3, completedToday: true })
+    expect(third.settlement.delta).toBe(15)
+    expect(store.projection.todayPoints).toBe(15)
+    expect(store.projection.todayCompletedHabitIds).toEqual([habitId])
+    expect(store.events.filter((event) => event.kind === 'habitProgress')).toHaveLength(2)
+    expect(store.events.filter((event) => event.kind === 'checkin')).toHaveLength(1)
+
+    // 达标后不再接受追加次数
+    expect(await store.checkin(habitId)).toEqual({ ok: false, reason: 'already_checked' })
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.projection.habitProgressById[habitId]).toMatchObject({
+      current: 3,
+      completedToday: true,
+    })
+    expect(reopened.projection.todayPoints).toBe(15)
+  })
+
+  it('周目标习惯达标后本周剩余天数不再计入待办', async () => {
+    clockAt(14)
+    const store = freshStore()
+    await store.init()
+
+    const added = await store.addHabit({
+      name: '健身',
+      icon: 'fire-o',
+      color: '#ee0a24',
+      type: 'weekly',
+      target: 1,
+    })
+    if (!added.ok) return
+    const habitId = added.habit.id
+
+    const first = await store.checkin(habitId)
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.settlement.habitProgress).toMatchObject({
+      weekCurrent: 1,
+      weekTarget: 1,
+      completedToday: true,
+    })
+
+    clockAt(15)
+    store.refreshToday()
+    expect(store.projection.todayRequiredHabitIds).toEqual([])
+    expect(store.projection.habitProgressById[habitId]).toMatchObject({
+      weekCurrent: 1,
+      requiredToday: false,
+      weekSatisfiedBeforeToday: true,
+    })
+    expect(await store.checkin(habitId)).toEqual({ ok: false, reason: 'weekly_goal_met' })
+
+    clockAt(21)
+    store.refreshToday()
+    expect(store.projection.todayRequiredHabitIds).toEqual([habitId])
+  })
+
+  it('编辑习惯可以改类型与目标，非法目标被拒绝', async () => {
+    clockAt(15)
+    const store = freshStore()
+    await store.init()
+
+    const added = await store.addHabit({ name: '喝水', icon: 'smile-o', color: '#1989fa' })
+    if (!added.ok) return
+    expect(added.habit).toMatchObject({ type: 'daily', target: 1 })
+
+    const updated = await store.updateHabit(added.habit.id, {
+      name: '喝水',
+      icon: 'smile-o',
+      color: '#1989fa',
+      type: 'count',
+      target: 5,
+    })
+    expect(updated.ok).toBe(true)
+    if (!updated.ok) return
+    expect(updated.habit).toMatchObject({ type: 'count', target: 5 })
+    expect(store.projection.habitProgressById[added.habit.id]?.target).toBe(5)
+
+    expect(
+      await store.updateHabit(added.habit.id, {
+        name: '喝水',
+        icon: 'smile-o',
+        color: '#1989fa',
+        type: 'count',
+        target: 0,
+      }),
+    ).toEqual({ ok: false, reason: 'invalid_target' })
+
+    expect(
+      await store.addHabit({
+        name: '跑步',
+        icon: 'fire-o',
+        color: '#ee0a24',
+        type: 'weekly',
+        target: 8,
+      }),
+    ).toEqual({ ok: false, reason: 'invalid_target' })
+  })
 })

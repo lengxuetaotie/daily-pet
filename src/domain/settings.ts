@@ -1,7 +1,7 @@
 import type { Settings } from './types'
 
-/** 导入导出文件的 schema 版本，单调递增 */
-export const SCHEMA_VERSION = 1
+/** 导入导出文件的 schema 版本，单调递增；v2 起习惯带 type / target 与 habitProgress 事件 */
+export const SCHEMA_VERSION = 2
 
 export const DEFAULT_REMINDER_TIME = '21:00'
 

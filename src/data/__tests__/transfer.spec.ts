@@ -10,6 +10,7 @@ import {
   type SnapshotData,
 } from '@/data/transfer/serialize'
 import type { AppEvent, Habit, Settings } from '@/domain/types'
+import { SCHEMA_VERSION } from '@/domain/settings'
 
 const settings: Settings = {
   reminderEnabled: true,
@@ -104,7 +105,7 @@ describe('prepareImport', () => {
       eventCount: 2,
       checkinDays: 2,
       intimacy: 30,
-      schemaVersion: 1,
+      schemaVersion: SCHEMA_VERSION,
     })
     expect(result.plan.warnings).toEqual([])
   })
@@ -365,5 +366,142 @@ describe('prepareImport', () => {
     if (!result.ok) {
       expect(result.errors.some((error) => error.includes('未拥有的装饰'))).toBe(true)
     }
+  })
+
+  it('识别 v2 的习惯类型 / 目标与计数进度事件', async () => {
+    const typedHabits: Habit[] = [
+      { ...habits[0]!, id: 'habit-count', type: 'count', target: 3 },
+      { ...habits[0]!, id: 'habit-week', order: 1, type: 'weekly', target: 2 },
+    ]
+    const events: AppEvent[] = [
+      {
+        id: 'p1',
+        kind: 'habitProgress',
+        date: '2026-12-15',
+        habitId: 'habit-count',
+        delta: 1,
+        createdAt: '2026-12-15T08:10:00+08:00',
+      },
+      {
+        id: 'p2',
+        kind: 'habitProgress',
+        date: '2026-12-15',
+        habitId: 'habit-count',
+        delta: 1,
+        createdAt: '2026-12-15T08:20:00+08:00',
+      },
+      {
+        id: 'c1',
+        kind: 'checkin',
+        date: '2026-12-15',
+        habitId: 'habit-count',
+        intimacy: 0,
+        balance: 0,
+        createdAt: '2026-12-15T09:10:00+08:00',
+        source: 'manual',
+      },
+      {
+        id: 'c2',
+        kind: 'checkin',
+        date: '2026-12-15',
+        habitId: 'habit-week',
+        intimacy: 15,
+        balance: 15,
+        createdAt: '2026-12-15T09:20:00+08:00',
+        source: 'manual',
+      },
+    ]
+
+    const result = await prepareImport(
+      await makeRaw({ ...makeData(events), habits: typedHabits }),
+      '2026-12-15',
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.plan.data.events).toHaveLength(4)
+    expect(result.plan.preview.schemaVersion).toBe(SCHEMA_VERSION)
+  })
+
+  it('拒绝目标次数越界或缺失的新类型习惯', async () => {
+    const invalidTargets: Habit[] = [
+      { ...habits[0]!, type: 'count', target: 21 },
+      { ...habits[0]!, type: 'weekly', target: 0 },
+      { ...habits[0]!, type: 'count' },
+    ]
+
+    for (const habit of invalidTargets) {
+      const result = await prepareImport(
+        await makeRaw({ ...makeData([]), habits: [habit] }),
+        '2026-12-15',
+      )
+      expect(result.ok).toBe(false)
+      if (result.ok) continue
+      expect(result.errors.some((error) => error.includes('target') || error.includes('目标次数'))).toBe(
+        true,
+      )
+    }
+  })
+
+  it('拒绝引用不存在习惯或 delta 非法的进度事件', async () => {
+    const missingHabit = await makeRaw(
+      makeData([
+        {
+          id: 'p1',
+          kind: 'habitProgress',
+          date: '2026-12-15',
+          habitId: 'missing',
+          delta: 1,
+          createdAt: '2026-12-15T08:10:00+08:00',
+        },
+      ]),
+    )
+    const missingResult = await prepareImport(missingHabit, '2026-12-15')
+    expect(missingResult.ok).toBe(false)
+    if (!missingResult.ok) {
+      expect(missingResult.errors.some((error) => error.includes('不存在的习惯'))).toBe(true)
+    }
+
+    const badDelta = await makeRaw(
+      makeData([
+        {
+          id: 'p2',
+          kind: 'habitProgress',
+          date: '2026-12-15',
+          habitId: 'habit-1',
+          delta: 0,
+          createdAt: '2026-12-15T08:10:00+08:00',
+        },
+      ]),
+    )
+    const deltaResult = await prepareImport(badDelta, '2026-12-15')
+    expect(deltaResult.ok).toBe(false)
+    if (!deltaResult.ok) {
+      expect(deltaResult.errors.some((error) => error.includes('delta'))).toBe(true)
+    }
+  })
+
+  it('v1 旧备份（习惯没有 type / target）仍可导入并重放', async () => {
+    const envelope = JSON.parse(await makeRaw())
+    envelope.schemaVersion = 1
+    envelope.data.habits = [
+      {
+        id: 'habit-1',
+        name: '早睡',
+        icon: 'clock-o',
+        color: '#07c160',
+        order: 0,
+        createdAt: '2026-12-01T08:00:00+08:00',
+        archivedAt: null,
+      },
+    ]
+    envelope.checksum = await computeChecksum(envelope.data)
+
+    const result = await prepareImport(JSON.stringify(envelope), '2026-12-15')
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.plan.preview.schemaVersion).toBe(1)
+    expect(result.plan.preview.intimacy).toBe(30)
   })
 })

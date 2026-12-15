@@ -26,7 +26,16 @@ import {
   type RestockPlan,
 } from '@/domain/commerce'
 import { ECONOMY } from '@/domain/economy'
-import { canAddHabit, isValidHabitName, nextHabitOrder, normalizeHabitName } from '@/domain/habits'
+import {
+  DEFAULT_HABIT_TARGET,
+  canAddHabit,
+  isHabitType,
+  isValidHabitName,
+  isValidHabitTarget,
+  nextHabitOrder,
+  normalizeHabitName,
+  normalizeHabitTarget,
+} from '@/domain/habits'
 import {
   countMakeupCards,
   listMissedDates,
@@ -39,7 +48,15 @@ import { projectAppState } from '@/domain/projection'
 import { createDefaultSettings, isValidReminderTime } from '@/domain/settings'
 import { buildMonthHeatmap, type MonthHeatmap } from '@/domain/stats'
 import { collectManualCheckinDates } from '@/domain/streak'
-import type { AppEvent, Habit, LocalDate, PetState, Settings, StarReason } from '@/domain/types'
+import type {
+  AppEvent,
+  Habit,
+  HabitType,
+  LocalDate,
+  PetState,
+  Settings,
+  StarReason,
+} from '@/domain/types'
 import { createId, getReminderCapability, now, syncDailyReminder, todayKey } from '@/platform'
 import type { ReminderCapability, ReminderSyncResult, ReminderSyncStatus } from '@/platform'
 
@@ -61,10 +78,14 @@ export interface HabitInput {
   name: string
   icon: string
   color: string
+  /** 缺省按每日布尔型，兼容旧调用方 */
+  type?: HabitType
+  target?: number
 }
 
 export type HabitMutationResult =
-  { ok: true; habit: Habit } | { ok: false; reason: 'invalid_name' | 'limit_reached' | 'not_found' }
+  | { ok: true; habit: Habit }
+  | { ok: false; reason: 'invalid_name' | 'invalid_target' | 'limit_reached' | 'not_found' }
 
 export interface ExportResult {
   filename: string
@@ -364,12 +385,18 @@ export const useAppStore = defineStore('app', () => {
     if (!isValidHabitName(input.name)) return { ok: false, reason: 'invalid_name' }
     if (!canAddHabit(habits.value)) return { ok: false, reason: 'limit_reached' }
 
+    const type = isHabitType(input.type) ? input.type : 'daily'
+    const rawTarget = input.target ?? DEFAULT_HABIT_TARGET[type]
+    if (!isValidHabitTarget(type, rawTarget)) return { ok: false, reason: 'invalid_target' }
+
     const habit: Habit = {
       id: createId(),
       name: normalizeHabitName(input.name),
       icon: input.icon,
       color: input.color,
       order: nextHabitOrder(habits.value),
+      type,
+      target: normalizeHabitTarget(type, rawTarget),
       createdAt: nextCreatedAt(),
       archivedAt: null,
     }
@@ -385,11 +412,17 @@ export const useAppStore = defineStore('app', () => {
     const target = habits.value.find((habit) => habit.id === habitId)
     if (!target) return { ok: false, reason: 'not_found' }
 
+    const type = isHabitType(input.type) ? input.type : 'daily'
+    const rawTarget = input.target ?? DEFAULT_HABIT_TARGET[type]
+    if (!isValidHabitTarget(type, rawTarget)) return { ok: false, reason: 'invalid_target' }
+
     const updated: Habit = {
       ...target,
       name: normalizeHabitName(input.name),
       icon: input.icon,
       color: input.color,
+      type,
+      target: normalizeHabitTarget(type, rawTarget),
     }
     const next = habits.value.map((habit) => (habit.id === habitId ? updated : habit))
     await appRepo.saveHabits(next)
@@ -422,6 +455,25 @@ export const useAppStore = defineStore('app', () => {
     if (!result.ok) return result
 
     const settlement: CheckinSettlement = result.settlement
+
+    // 计数型未达标：只推进次数，不写 checkin、不发分、不触发任何奖励
+    if (!settlement.habitProgress.completedToday) {
+      pendingHabitId.value = habitId
+      try {
+        await appendEvent({
+          id: createId(),
+          kind: 'habitProgress',
+          date: today.value,
+          habitId,
+          delta: 1,
+          createdAt: nextCreatedAt(),
+        })
+      } finally {
+        pendingHabitId.value = null
+      }
+      return { ok: true, settlement }
+    }
+
     const event: AppEvent = {
       id: createId(),
       kind: 'checkin',

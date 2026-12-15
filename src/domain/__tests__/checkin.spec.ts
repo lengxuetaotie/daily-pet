@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { settleCheckin } from '@/domain/checkin'
 
-import { makeCheckin, makeHabit } from './fixtures'
+import { makeCheckin, makeHabit, makeProgress } from './fixtures'
 
 const habits = [makeHabit('h1', 0), makeHabit('h2', 1), makeHabit('h3', 2)]
 
@@ -152,5 +152,125 @@ describe('settleCheckin', () => {
         events: [makeCheckin('c1', '2026-12-15', 'h1')],
       }),
     ).toEqual({ ok: false, reason: 'already_checked' })
+  })
+})
+
+describe('计数型与周目标的完成判定', () => {
+  const mixedHabits = [
+    makeHabit('c1', 0, { type: 'count', target: 3 }),
+    makeHabit('h2', 1),
+    makeHabit('h3', 2),
+  ]
+
+  it('计数型未达标只推进次数不发分，达标当次按原公式结算', () => {
+    const first = settleCheckin({
+      habitId: 'c1',
+      date: '2026-12-15',
+      today: '2026-12-15',
+      habits: mixedHabits,
+      events: [],
+    })
+
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.settlement.delta).toBe(0)
+    expect(first.settlement.completedHabits).toBe(0)
+    expect(first.settlement.activeHabits).toBe(3)
+    expect(first.settlement.breakdown.total).toBe(0)
+    expect(first.settlement.habitProgress).toMatchObject({
+      type: 'count',
+      current: 1,
+      target: 3,
+      completedToday: false,
+    })
+
+    const final = settleCheckin({
+      habitId: 'c1',
+      date: '2026-12-15',
+      today: '2026-12-15',
+      habits: mixedHabits,
+      events: [
+        makeProgress('p1', '2026-12-15', 'c1'),
+        makeProgress('p2', '2026-12-15', 'c1'),
+      ],
+    })
+
+    expect(final.ok).toBe(true)
+    if (!final.ok) return
+    expect(final.settlement.habitProgress).toMatchObject({
+      current: 3,
+      completedToday: true,
+    })
+    expect(final.settlement.completedHabits).toBe(1)
+    expect(final.settlement.activeHabits).toBe(3)
+    expect(final.settlement.breakdown.total).toBe(15)
+    expect(final.settlement.delta).toBe(15)
+  })
+
+  it('计数型目标为 1 时与每日布尔型等价', () => {
+    const single = [makeHabit('c1', 0, { type: 'count', target: 1 }), makeHabit('h2', 1)]
+
+    const result = settleCheckin({
+      habitId: 'c1',
+      date: '2026-12-15',
+      today: '2026-12-15',
+      habits: single,
+      events: [],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.settlement.habitProgress.completedToday).toBe(true)
+    expect(result.settlement.breakdown.total).toBe(15)
+  })
+
+  it('周目标提前达标后不再计入全勤分母，公式仍是 15 + 10 + 连续', () => {
+    const weeklyHabits = [
+      makeHabit('h1', 0),
+      makeHabit('h2', 1),
+      makeHabit('w1', 2, { type: 'weekly', target: 1 }),
+    ]
+    const events = [
+      makeCheckin('c0', '2026-12-14', 'w1', { intimacy: 25 }),
+      makeCheckin('c1', '2026-12-15', 'h1', { intimacy: 15 }),
+    ]
+
+    const result = settleCheckin({
+      habitId: 'h2',
+      date: '2026-12-15',
+      today: '2026-12-15',
+      habits: weeklyHabits,
+      events,
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    // 周目标习惯已在本周完成，只统计今天仍需完成的 h1 / h2
+    expect(result.settlement.activeHabits).toBe(2)
+    expect(result.settlement.completedHabits).toBe(2)
+    expect(result.settlement.breakdown.total).toBe(25)
+    expect(result.settlement.delta).toBe(10)
+  })
+
+  it('周目标达标当天只记一次，本周后续天不再接受打卡', () => {
+    const weeklyHabits = [makeHabit('w1', 0, { type: 'weekly', target: 1 })]
+
+    const sameDay = settleCheckin({
+      habitId: 'w1',
+      date: '2026-12-14',
+      today: '2026-12-14',
+      habits: weeklyHabits,
+      events: [makeCheckin('c1', '2026-12-14', 'w1')],
+    })
+    expect(sameDay).toEqual({ ok: false, reason: 'already_checked' })
+
+    const restOfWeek = settleCheckin({
+      habitId: 'w1',
+      date: '2026-12-16',
+      today: '2026-12-16',
+      habits: weeklyHabits,
+      events: [makeCheckin('c1', '2026-12-14', 'w1')],
+    })
+    expect(restOfWeek).toEqual({ ok: false, reason: 'weekly_goal_met' })
   })
 })

@@ -1,16 +1,22 @@
 import { buildScoreBreakdown, type ScoreBreakdown } from './economy'
+import { computeHabitDayState, type HabitDayProgress } from './habitProgress'
 import { collectManualCheckinDates, calcCurrentStreak } from './streak'
 import type { AppEvent, Habit, LocalDate } from './types'
 
 export type CheckinBlockReason =
-  'not_today' | 'habit_not_found' | 'habit_archived' | 'already_checked' | 'no_active_habits'
+  | 'not_today'
+  | 'habit_not_found'
+  | 'habit_archived'
+  | 'already_checked'
+  | 'no_active_habits'
+  | 'weekly_goal_met'
 
 export interface CheckinSettlement {
   habitId: string
   date: LocalDate
-  /** 今日已完成的有效习惯数 */
+  /** 今日已完成的有效习惯数（只统计今天仍算待办的习惯） */
   completedHabits: number
-  /** 当前启用习惯总数 */
+  /** 今日仍算待办的习惯总数（周目标提前达标的习惯不再计入） */
   activeHabits: number
   naturalStreak: number
   breakdown: ScoreBreakdown
@@ -18,6 +24,8 @@ export interface CheckinSettlement {
   earnedToday: number
   /** 本次需要追加写入的积分增量（当日后续打卡补齐差额） */
   delta: number
+  /** 本次操作后该习惯的今日进度；completedToday=false 表示只推进了次数 */
+  habitProgress: HabitDayProgress
 }
 
 export type CheckinSettlementResult =
@@ -34,6 +42,7 @@ export interface CheckinSettlementInput {
 /**
  * 打卡结算：纯函数，先校验后计算，不写任何数据。
  * 积分按"当日首次打卡预结算、后续补齐差额"实现，天然支持跨天不重算。
+ * 计数型习惯未达标时只推进次数（delta 恒为 0），不写 checkin、不发分。
  */
 export function settleCheckin(input: CheckinSettlementInput): CheckinSettlementResult {
   const { habitId, date, today, habits, events } = input
@@ -47,27 +56,44 @@ export function settleCheckin(input: CheckinSettlementInput): CheckinSettlementR
   const activeHabits = habits.filter((item) => item.archivedAt === null)
   if (activeHabits.length === 0) return { ok: false, reason: 'no_active_habits' }
 
-  const alreadyChecked = events.some(
-    (event) => event.kind === 'checkin' && event.habitId === habitId && event.date === date,
-  )
-  if (alreadyChecked) return { ok: false, reason: 'already_checked' }
+  const state = computeHabitDayState({ habits, events, date })
+  const progress = state.byId[habitId]
+  if (!progress) return { ok: false, reason: 'no_active_habits' }
 
-  const completedIds = new Set<string>()
-  for (const event of events) {
-    if (event.kind === 'checkin' && event.date === date) completedIds.add(event.habitId)
+  if (progress.completedToday) return { ok: false, reason: 'already_checked' }
+  // 周目标在昨天之前已完成：本周剩余天数不再计入待办，也不允许再补次数
+  if (progress.type === 'weekly' && progress.weekSatisfiedBeforeToday) {
+    return { ok: false, reason: 'weekly_goal_met' }
   }
-  completedIds.add(habitId)
 
-  const completedHabits = completedIds.size
+  const completesToday =
+    progress.type === 'count' ? progress.current + 1 >= progress.target : true
+
+  const completedHabits =
+    state.completedRequiredIds.length + (completesToday && progress.requiredToday ? 1 : 0)
   const naturalDates = collectManualCheckinDates(events)
-  naturalDates.add(today)
+  if (completesToday) naturalDates.add(today)
   const naturalStreak = calcCurrentStreak(naturalDates, today)
-  const breakdown = buildScoreBreakdown(completedHabits, activeHabits.length, naturalStreak)
+  const breakdown = buildScoreBreakdown(completedHabits, state.requiredIds.length, naturalStreak)
 
   const earnedToday = events.reduce((sum, event) => {
     if (event.kind === 'checkin' && event.date === date) return sum + event.intimacy
     return sum
   }, 0)
+
+  const habitProgress: HabitDayProgress = {
+    ...progress,
+    current: completesToday
+      ? progress.type === 'count'
+        ? progress.target
+        : 1
+      : Math.min(progress.target, progress.current + 1),
+    completedToday: completesToday,
+    weekCurrent:
+      progress.type === 'weekly'
+        ? (progress.weekCurrent ?? 0) + (completesToday ? 1 : 0)
+        : progress.weekCurrent,
+  }
 
   return {
     ok: true,
@@ -75,11 +101,12 @@ export function settleCheckin(input: CheckinSettlementInput): CheckinSettlementR
       habitId,
       date,
       completedHabits,
-      activeHabits: activeHabits.length,
+      activeHabits: state.requiredIds.length,
       naturalStreak,
       breakdown,
       earnedToday,
       delta: Math.max(0, breakdown.total - earnedToday),
+      habitProgress,
     },
   }
 }
