@@ -4,11 +4,17 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { db } from '@/data/db'
+import { appRepo } from '@/data/repositories/appRepo'
+import { resetClock, setClock } from '@/platform'
 import { useAppStore } from '@/stores/useAppStore'
 
 function freshStore() {
   setActivePinia(createPinia())
   return useAppStore()
+}
+
+function clockAt(day: number) {
+  setClock(() => new Date(2026, 11, day, 9, 0, 0))
 }
 
 describe('useAppStore', () => {
@@ -19,6 +25,7 @@ describe('useAppStore', () => {
   })
 
   afterEach(async () => {
+    resetClock()
     await db.delete()
   })
 
@@ -80,7 +87,7 @@ describe('useAppStore', () => {
     const again = await store.checkin(added.habit.id)
 
     expect(again).toEqual({ ok: false, reason: 'already_checked' })
-    expect(store.events).toHaveLength(1)
+    expect(store.events.filter((event) => event.kind === 'checkin')).toHaveLength(1)
   })
 
   it('导出 → 修改 → 导入后恢复到导出时刻', async () => {
@@ -108,5 +115,188 @@ describe('useAppStore', () => {
     expect(store.activeHabits).toHaveLength(1)
     expect(store.projection.todayPoints).toBe(25)
     expect(store.projection.totalCheckinDays).toBe(1)
+  })
+
+  it('首次启动赠送 2 份基础干粮，重开与强制刷新都不重复发放', async () => {
+    const store = freshStore()
+    await store.init()
+
+    expect(store.projection.inventoryQuantities).toEqual({ basic: 2 })
+    expect(store.events.filter((event) => event.kind === 'foodGrant')).toHaveLength(1)
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.projection.inventoryQuantities).toEqual({ basic: 2 })
+    expect(reopened.events.filter((event) => event.kind === 'foodGrant')).toHaveLength(1)
+
+    await reopened.init(true)
+    expect(reopened.events.filter((event) => event.kind === 'foodGrant')).toHaveLength(1)
+  })
+
+  it('今日页原地喂养消耗最老批次，重开应用后数值一致', async () => {
+    const store = freshStore()
+    await store.init()
+
+    const result = await store.feed()
+    expect(result).toEqual({ ok: true, foodId: 'basic', foodName: '基础干粮', intimacy: 10 })
+    expect(store.projection.intimacy).toBe(10)
+    expect(store.projection.balance).toBe(0)
+    expect(store.projection.inventoryQuantities).toEqual({ basic: 1 })
+    expect(store.projection.fedCountToday).toBe(1)
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.projection.intimacy).toBe(10)
+    expect(reopened.projection.inventoryTotal).toBe(1)
+    expect(reopened.projection.fedCountToday).toBe(1)
+  })
+
+  it('兑换食物扣积分入库，遵守每日限购，库存吃完后喂养失败', async () => {
+    const store = freshStore()
+    await store.init()
+    const added = await store.addHabit({ name: '早睡', icon: 'clock-o', color: '#07c160' })
+    if (!added.ok) return
+    await store.checkin(added.habit.id)
+
+    const bought = await store.buyFood('snack', 2)
+    expect(bought.ok).toBe(true)
+    expect(store.projection.balance).toBe(13)
+    expect(store.projection.inventoryQuantities).toEqual({ basic: 2, snack: 2 })
+    expect(store.projection.todayPurchases).toEqual({ snack: 2 })
+
+    const overLimit = await store.buyFood('snack', 1)
+    expect(overLimit).toEqual({ ok: false, reason: 'daily_limit_reached' })
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.projection.inventoryQuantities).toEqual({ basic: 2, snack: 2 })
+    expect(reopened.projection.balance).toBe(13)
+  })
+
+  it('一键补货按今日剩余喂养次数补足，喂养达到每日 3 次上限', async () => {
+    const store = freshStore()
+    await store.init()
+    const added = await store.addHabit({ name: '早睡', icon: 'clock-o', color: '#07c160' })
+    if (!added.ok) return
+    await store.checkin(added.habit.id)
+
+    // 库存已有 2 份、今日还能喂 3 次，只需再补 1 份
+    const plan = await store.restock()
+    expect(plan.servings).toBe(1)
+    expect(plan.totalCost).toBe(10)
+    expect(store.projection.inventoryQuantities).toEqual({ basic: 3 })
+    expect(store.projection.balance).toBe(15)
+
+    expect((await store.feed()).ok).toBe(true)
+    expect((await store.feed()).ok).toBe(true)
+    expect((await store.feed()).ok).toBe(true)
+    expect(await store.feed()).toEqual({ ok: false, reason: 'daily_limit_reached' })
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.projection.fedCountToday).toBe(3)
+    expect(reopened.projection.inventoryTotal).toBe(0)
+  })
+
+  it('库存为 0 时只提示一次补货，拒绝后当天不再打扰', async () => {
+    clockAt(10)
+    const store = freshStore()
+    await store.init()
+
+    // 引导赠送 2 份，喂完后库存为 0，今日还剩 1 次
+    await store.feed()
+    await store.feed()
+    expect(store.projection.inventoryTotal).toBe(0)
+    expect(store.feedsRemaining).toBe(1)
+    expect(store.shouldPromptRestock).toBe(true)
+
+    await store.dismissRestockPrompt()
+    expect(store.shouldPromptRestock).toBe(false)
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.shouldPromptRestock).toBe(false)
+
+    clockAt(11)
+    reopened.refreshToday()
+    expect(reopened.shouldPromptRestock).toBe(true)
+  })
+
+  it('装饰只用星星兑换，重复购买会被拒绝，重开保留拥有状态', async () => {
+    const store = freshStore()
+    await store.init()
+
+    expect(await store.buyDecoration('scarf')).toEqual({
+      ok: false,
+      reason: 'insufficient_stars',
+    })
+
+    await appRepo.appendEvent({
+      id: 'star-1',
+      kind: 'star',
+      date: store.today,
+      stars: 20,
+      reason: 'days100',
+      createdAt: '2026-12-15T10:00:00+08:00',
+    })
+    await store.init(true)
+
+    const bought = await store.buyDecoration('scarf')
+    expect(bought.ok).toBe(true)
+    expect(store.projection.stars).toBe(12)
+    expect(store.projection.ownedDecorations).toEqual(['scarf'])
+    expect(store.projection.intimacy).toBe(0)
+    expect(store.projection.balance).toBe(0)
+
+    expect(await store.buyDecoration('scarf')).toEqual({
+      ok: false,
+      reason: 'already_owned',
+    })
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.projection.stars).toBe(12)
+    expect(reopened.projection.ownedDecorations).toEqual(['scarf'])
+  })
+
+  it('解锁阶段与连续 7 天时发放星星，且不会重复发放', async () => {
+    clockAt(10)
+    const store = freshStore()
+    await store.init()
+    const added = await store.addHabit({ name: '早睡', icon: 'clock-o', color: '#07c160' })
+    if (!added.ok) return
+
+    // 连续 4 天：累计 4 天、亲密度 100，解锁第 1 阶段
+    for (let day = 10; day <= 13; day += 1) {
+      clockAt(day)
+      store.refreshToday()
+      await store.checkin(added.habit.id)
+    }
+
+    expect(store.projection.reachedStageCount).toBe(1)
+    const stageStars = store.events.filter(
+      (event) => event.kind === 'star' && event.reason === 'stageUp',
+    )
+    expect(stageStars).toHaveLength(1)
+    expect(store.projection.stars).toBe(5)
+
+    // 继续到第 7 天：触发连续 7 天奖励
+    for (let day = 14; day <= 16; day += 1) {
+      clockAt(day)
+      store.refreshToday()
+      await store.checkin(added.habit.id)
+    }
+
+    expect(store.projection.longestStreak).toBe(7)
+    expect(store.events.filter((event) => event.kind === 'star' && event.reason === 'stageUp')).toHaveLength(1)
+    expect(store.events.filter((event) => event.kind === 'star' && event.reason === 'streak7')).toHaveLength(1)
+    expect(store.projection.stars).toBe(7)
+
+    // 再打卡一天，不会重复发放里程碑星星
+    clockAt(17)
+    store.refreshToday()
+    await store.checkin(added.habit.id)
+    expect(store.events.filter((event) => event.kind === 'star')).toHaveLength(2)
+    expect(store.projection.stars).toBe(7)
   })
 })

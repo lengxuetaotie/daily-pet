@@ -22,6 +22,12 @@ const router = createRouter({
       meta: { title: '养成' },
     },
     {
+      path: ROUTE_PATHS.shop,
+      name: 'shop',
+      component: () => import('@/ui/views/shop/ShopView.vue'),
+      meta: { title: '商城', hideTabBar: true },
+    },
+    {
       path: ROUTE_PATHS.stats,
       name: 'stats',
       component: () => import('@/ui/views/stats/StatsView.vue'),

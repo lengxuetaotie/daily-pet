@@ -3,13 +3,13 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import type { Habit } from '@/domain/types'
+import { FOODS } from '@/config/commerce'
 import { useAppStore } from '@/stores/useAppStore'
 import HabitEditorPopup, { type HabitDraft } from '@/ui/components/HabitEditorPopup.vue'
 import HabitListItem from '@/ui/components/HabitListItem.vue'
 import PetAvatar from '@/ui/components/PetAvatar.vue'
 import ScoreBreakdownList from '@/ui/components/ScoreBreakdownList.vue'
 import SectionCard from '@/ui/components/SectionCard.vue'
-import FeatureTeaser from '@/ui/components/FeatureTeaser.vue'
 import { useFeedback } from '@/ui/composables/useFeedback'
 import { useTodayLabel } from '@/ui/composables/useToday'
 import { MOOD_LABELS, STAGE_LABELS } from '@/constants/score'
@@ -38,6 +38,57 @@ const CHECKIN_ERRORS: Record<string, string> = {
   habit_archived: '该习惯已归档',
   already_checked: '今天已经打过卡了',
   no_active_habits: '先创建一个习惯再打卡',
+}
+
+const FEED_ERRORS: Record<string, string> = {
+  daily_limit_reached: '今天已经喂满 3 次啦',
+  out_of_stock: '这份食物没有库存了',
+  unknown_food: '食物不存在，去商城看看',
+}
+
+const feeding = computed(() => app.feeding)
+const stockChips = computed(() =>
+  FOODS.map((food) => ({
+    ...food,
+    quantity: projection.value.inventoryQuantities[food.id] ?? 0,
+  })).filter((food) => food.quantity > 0),
+)
+const feedTimes = computed(() => Math.min(feeding.value.remaining, feeding.value.inventoryTotal))
+const feedButtonLabel = computed(() => {
+  if (feedTimes.value > 1) return `原地喂满 ${feedTimes.value} 次`
+  return feeding.value.nextFood ? `喂一份${feeding.value.nextFood.name}` : '喂一份'
+})
+const restockDismissedToday = computed(
+  () => app.settings.restockPromptDismissedDate === app.today,
+)
+
+function goShop() {
+  void router.push(ROUTE_PATHS.shop)
+}
+
+async function dismissRestock() {
+  await app.dismissRestockPrompt()
+  show('今天不再提示补货', 'info')
+}
+
+async function handleFeed() {
+  const times = feedTimes.value
+  let fed = 0
+  let gained = 0
+  let foodName = ''
+
+  for (let index = 0; index < times; index += 1) {
+    const result = await app.feed()
+    if (!result.ok) {
+      if (fed === 0) show(FEED_ERRORS[result.reason] ?? '喂养失败，请重试', 'error')
+      break
+    }
+    fed += 1
+    gained += result.intimacy
+    foodName = result.foodName
+  }
+
+  if (fed > 0) show(`喂养 ${fed} 次 · ${foodName} · 亲密度 +${gained}`)
 }
 
 function openCreate() {
@@ -145,17 +196,46 @@ async function handleCheck(habitId: string) {
       />
     </SectionCard>
 
-    <SectionCard title="更多玩法" subtitle="商城方案确认后接入，当前仅保留入口">
-      <FeatureTeaser
-        title="喂养"
-        icon="gift-o"
-        description="用积分在商城兑换食物后喂养宠物，每日上限 3 次；食物定价待商城方案确认。"
-      />
-      <FeatureTeaser
-        title="商城"
-        icon="shop-o"
-        description="积分兑换食物与装饰的入口占位，本轮不写入食物价格。"
-      />
+    <SectionCard
+      title="喂养"
+      :subtitle="`每日 ${feeding.dailyLimit} 次，今天已喂 ${feeding.fedCountToday} 次`"
+    >
+      <template #extra>
+        <span class="progress-chip">{{ feeding.inventoryTotal }} 份存粮</span>
+      </template>
+
+      <div v-if="stockChips.length > 0" class="feed-stock">
+        <span v-for="food in stockChips" :key="food.id" class="feed-stock__chip">
+          <van-icon :name="food.icon" />
+          {{ food.name }} ×{{ food.quantity }}
+        </span>
+      </div>
+
+      <p v-if="feeding.remaining === 0" class="feed-hint">今天已经喂饱啦，明天再来。</p>
+
+      <template v-else-if="feeding.inventoryTotal > 0">
+        <van-button type="primary" round block @click="handleFeed">
+          {{ feedButtonLabel }}
+        </van-button>
+        <p class="feed-hint">库存有粮时直接在今日页喂完，不用进商城。</p>
+      </template>
+
+      <div v-else-if="app.shouldPromptRestock" class="feed-prompt">
+        <p class="feed-prompt__text">库存吃完了，顺手补个货？</p>
+        <div class="feed-prompt__actions">
+          <van-button size="small" plain round @click="dismissRestock">今天不用</van-button>
+          <van-button size="small" type="primary" round @click="goShop">去补货</van-button>
+        </div>
+      </div>
+
+      <p v-else-if="restockDismissedToday" class="feed-hint">
+        今天就先不补货了，明天再提醒你。
+      </p>
+      <p v-else class="feed-hint">库存为 0，去商城补货后就能继续喂。</p>
+
+      <button type="button" class="feed-link" @click="goShop">
+        进入商城 <van-icon name="arrow" />
+      </button>
     </SectionCard>
 
     <HabitEditorPopup v-model:show="editorVisible" :habit="editingHabit" @submit="handleSubmit" />
@@ -236,5 +316,59 @@ async function handleCheck(habitId: string) {
 
 .habit-empty :deep(.van-empty) {
   padding: 12px 0;
+}
+
+.feed-stock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.feed-stock__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #f2f9f4;
+  color: #3f7d5a;
+  font-size: 12px;
+}
+
+.feed-hint {
+  margin: 10px 0 0;
+  color: #969799;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.feed-prompt {
+  padding: 12px;
+  border-radius: 14px;
+  background: #fff8ec;
+}
+
+.feed-prompt__text {
+  margin: 0 0 10px;
+  color: #8a5a14;
+  font-size: 13px;
+}
+
+.feed-prompt__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.feed-link {
+  display: block;
+  margin: 12px auto 0;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: #969799;
+  font: inherit;
+  font-size: 12px;
 }
 </style>

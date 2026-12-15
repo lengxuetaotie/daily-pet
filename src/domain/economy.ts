@@ -16,8 +16,8 @@ export const ECONOMY = {
   feedDailyLimit: 3,
   /** 养成 4 阶段所需累计打卡天数 */
   stageDays: [3, 10, 30, 100],
-  /** 各阶段对应的亲密度门槛 */
-  stageIntimacy: [90, 300, 900, 2900],
+  /** 各阶段对应的亲密度门槛（Lv.2 按产品 V0.2 调整为 240） */
+  stageIntimacy: [90, 240, 900, 2900],
 } as const
 
 export type ScoreItemKey = 'base' | 'allHabits' | 'streak7'
@@ -77,81 +77,3 @@ export function calcDailyCheckinPoints(
   return buildScoreBreakdown(completed, active, naturalStreak).total
 }
 
-/**
- * 喂养规则由外部配置驱动。
- * 产品正在调整为「积分在商城兑换食物」，单次消耗由商城商品定价决定，
- * 因此这里只定义结构与判定逻辑，不写死食物价格。
- */
-
-export interface FeedingCost {
-  /** 商城食物商品 ID */
-  foodId: string
-  /** 单次喂养消耗的积分 */
-  points: number
-}
-
-export interface FeedingConfig {
-  /** 每日喂养次数上限 */
-  dailyLimit: number
-  /** 单次喂养消耗；未定价时为 null */
-  foodCost: FeedingCost | null
-}
-
-export interface FeedingState {
-  /** 今日已喂养次数 */
-  fedCountToday: number
-  /** 当前可用积分 */
-  availablePoints: number
-}
-
-export type FeedingBlockReason =
-  'daily_limit_reached' | 'cost_not_configured' | 'insufficient_points'
-
-export interface FeedingCheckResult {
-  allowed: boolean
-  reason?: FeedingBlockReason
-}
-
-export interface FeedingResult extends FeedingCheckResult {
-  /** 本次实际消耗积分，未执行时为 0 */
-  costPoints: number
-  /** 执行后的状态；未执行时保持原状态 */
-  nextState: FeedingState
-}
-
-export function checkFeeding(state: FeedingState, config: FeedingConfig): FeedingCheckResult {
-  if (state.fedCountToday >= config.dailyLimit) {
-    return { allowed: false, reason: 'daily_limit_reached' }
-  }
-
-  if (!config.foodCost) {
-    return { allowed: false, reason: 'cost_not_configured' }
-  }
-
-  if (state.availablePoints < config.foodCost.points) {
-    return { allowed: false, reason: 'insufficient_points' }
-  }
-
-  return { allowed: true }
-}
-
-export function performFeeding(state: FeedingState, config: FeedingConfig): FeedingResult {
-  const check = checkFeeding(state, config)
-
-  if (!check.allowed || !config.foodCost) {
-    return {
-      ...check,
-      costPoints: 0,
-      nextState: { ...state },
-    }
-  }
-
-  return {
-    allowed: true,
-    costPoints: config.foodCost.points,
-    nextState: {
-      fedCountToday: state.fedCountToday + 1,
-      availablePoints: state.availablePoints - config.foodCost.points,
-    },
-  }
-}

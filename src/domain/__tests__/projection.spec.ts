@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest'
 
 import { projectAppState } from '@/domain/projection'
 
-import { makeCheckin, makeFeed, makeHabit, makeMakeup, makeStar } from './fixtures'
-
+import {
+  makeCheckin,
+  makeDecorationPurchase,
+  makeFeed,
+  makeFoodPurchase,
+  makeGrant,
+  makeHabit,
+  makeMakeup,
+  makeStar,
+} from './fixtures'
 const habits = [makeHabit('h1', 0), makeHabit('h2', 1), makeHabit('h3', 2)]
 
 describe('projectAppState', () => {
@@ -39,7 +47,7 @@ describe('projectAppState', () => {
     const projection = projectAppState({ events, habits, today: '2026-12-15' })
 
     expect(projection.intimacy).toBe(35)
-    expect(projection.balance).toBe(-5)
+    expect(projection.balance).toBe(-15)
     expect(projection.stars).toBe(5)
     expect(projection.totalCheckinDays).toBe(2)
     // 补签不计连续，最近真实打卡在 12-10
@@ -79,7 +87,7 @@ describe('projectAppState', () => {
     expect(projection.reachedStageCount).toBe(1)
     expect(projection.stageProgress.nextStageIndex).toBe(1)
     expect(projection.stageProgress.days?.target).toBe(10)
-    expect(projection.stageProgress.intimacy?.target).toBe(300)
+    expect(projection.stageProgress.intimacy?.target).toBe(240)
   })
 
   it('历史最高阶段保证只增不减', () => {
@@ -122,5 +130,42 @@ describe('projectAppState', () => {
 
     expect(projection.todayBreakdown.total).toBe(25)
     expect(projection.todayBreakdown.items.map((item) => item.applied)).toEqual([true, false, true])
+  })
+
+  it('食物库存按先进先出投影，喂养扣减最老批次', () => {
+    const events = [
+      makeGrant('g1', '2026-12-13', { quantity: 2 }),
+      makeFoodPurchase('p1', '2026-12-14', { foodId: 'snack', quantity: 2, unitCost: 6 }),
+      makeFeed('f1', '2026-12-15', 10, 'basic'),
+    ]
+
+    const projection = projectAppState({ events, habits, today: '2026-12-15' })
+
+    expect(projection.inventoryQuantities).toEqual({ basic: 1, snack: 2 })
+    expect(projection.inventoryTotal).toBe(3)
+    expect(projection.oldestFoodId).toBe('basic')
+    expect(projection.fedCountToday).toBe(1)
+    expect(projection.inventoryBatches.map((batch) => [batch.foodId, batch.remaining])).toEqual([
+      ['basic', 1],
+      ['snack', 2],
+    ])
+  })
+
+  it('购买食物扣积分并统计今日限购；装饰只扣星星', () => {
+    const events = [
+      makeCheckin('c1', '2026-12-15', 'h1', { intimacy: 25 }),
+      makeFoodPurchase('p1', '2026-12-15', { foodId: 'snack', quantity: 2, unitCost: 6 }),
+      makeStar('s1', '2026-12-15', 20),
+      makeDecorationPurchase('d1', '2026-12-15', { decorationId: 'scarf', costStars: 8 }),
+    ]
+
+    const projection = projectAppState({ events, habits, today: '2026-12-15' })
+
+    expect(projection.balance).toBe(13)
+    expect(projection.todayPurchases).toEqual({ snack: 2 })
+    expect(projection.stars).toBe(12)
+    expect(projection.ownedDecorations).toEqual(['scarf'])
+    expect(projection.inventoryTotal).toBe(2)
+    expect(projection.intimacy).toBe(25)
   })
 })

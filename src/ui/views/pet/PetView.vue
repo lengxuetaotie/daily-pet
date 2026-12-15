@@ -1,17 +1,24 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useRouter } from 'vue-router'
 
+import { DECORATIONS } from '@/config/commerce'
 import { MOOD_HINTS, MOOD_LABELS, STAGE_LABELS } from '@/constants/score'
+import { ROUTE_PATHS } from '@/constants/tabs'
 import { useAppStore } from '@/stores/useAppStore'
-import FeatureTeaser from '@/ui/components/FeatureTeaser.vue'
 import PetAvatar from '@/ui/components/PetAvatar.vue'
 import SectionCard from '@/ui/components/SectionCard.vue'
 import StageProgress from '@/ui/components/StageProgress.vue'
 import StatTile from '@/ui/components/StatTile.vue'
 
 const app = useAppStore()
+const router = useRouter()
 const projection = computed(() => app.projection)
 const petName = computed(() => app.pet?.name ?? app.settings.petName)
+
+const ownedDecorations = computed(() =>
+  DECORATIONS.filter((decoration) => projection.value.ownedDecorations.includes(decoration.id)),
+)
 
 const stageText = computed(() => {
   if (projection.value.reachedStageCount === 0) {
@@ -25,6 +32,10 @@ const lastCheckinText = computed(() =>
     ? `最后打卡：${projection.value.lastCheckinDate}`
     : '还没有打卡记录',
 )
+
+function goShop() {
+  void router.push(ROUTE_PATHS.shop)
+}
 </script>
 
 <template>
@@ -71,17 +82,28 @@ const lastCheckinText = computed(() =>
       </div>
     </SectionCard>
 
-    <SectionCard title="喂养与商城" subtitle="入口占位，商城方案确认后接入">
-      <FeatureTeaser
-        title="喂养"
-        icon="gift-o"
-        description="每日最多 3 次；消耗方式改为积分在商城兑换食物，食物价格与库存待商城方案确认，这里不写死数值。"
-      />
-      <FeatureTeaser
-        title="商城"
-        icon="shop-o"
-        description="后续提供食物与装饰兑换；本轮仅保留入口，不产生任何积分消耗。"
-      />
+    <SectionCard title="商城" subtitle="食物用积分兑换，装饰用星星兑换">
+      <div class="shop-entry">
+        <div class="shop-entry__main">
+          <span class="shop-entry__title">库存 {{ projection.inventoryTotal }} 份</span>
+          <span class="shop-entry__meta">
+            今日已喂 {{ projection.fedCountToday }} / {{ app.feeding.dailyLimit }} 次 · 积分
+            {{ projection.balance }} · 星星 {{ projection.stars }}
+          </span>
+        </div>
+        <van-button type="primary" size="small" round @click="goShop">进入商城</van-button>
+      </div>
+
+      <div class="deco-block">
+        <p class="deco-block__title">已拥有装饰</p>
+        <div v-if="ownedDecorations.length > 0" class="deco-list">
+          <span v-for="decoration in ownedDecorations" :key="decoration.id" class="deco-chip">
+            <van-icon :name="decoration.icon" />
+            {{ decoration.name }}
+          </span>
+        </div>
+        <p v-else class="deco-block__empty">还没有装饰，商城里有 3 个基础款，只花星星不影响成长。</p>
+      </div>
     </SectionCard>
   </section>
 </template>
@@ -150,5 +172,65 @@ const lastCheckinText = computed(() =>
   color: #969799;
   font-size: 11px;
   line-height: 1.6;
+}
+
+.shop-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.shop-entry__main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shop-entry__title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.shop-entry__meta {
+  color: #969799;
+  font-size: 12px;
+}
+
+.deco-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #f2f3f5;
+}
+
+.deco-block__title {
+  margin: 0 0 8px;
+  color: #646566;
+  font-size: 12px;
+}
+
+.deco-block__empty {
+  margin: 0;
+  color: #969799;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.deco-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.deco-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #fff8ec;
+  color: #8a5a14;
+  font-size: 12px;
 }
 </style>

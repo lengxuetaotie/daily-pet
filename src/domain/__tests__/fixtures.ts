@@ -31,14 +31,71 @@ export function makeCheckin(
   }
 }
 
-export function makeFeed(id: string, date: string, intimacy = 10): AppEvent {
+export function makeFeed(
+  id: string,
+  date: string,
+  intimacy = 10,
+  foodId = 'basic',
+): AppEvent {
   return {
     id,
     kind: 'feed',
     date,
+    foodId,
     intimacy,
-    balance: intimacy,
+    // 食物在兑换时已扣积分，喂养不扣分
+    balance: 0,
     createdAt: `${date}T12:00:00+08:00`,
+  }
+}
+
+export function makeGrant(
+  id: string,
+  date: string,
+  options: { foodId?: string; quantity?: number; source?: 'onboarding' | 'milestone' | 'evolution' } = {},
+): AppEvent {
+  return {
+    id,
+    kind: 'foodGrant',
+    date,
+    foodId: options.foodId ?? 'basic',
+    quantity: options.quantity ?? 2,
+    source: options.source ?? 'onboarding',
+    createdAt: `${date}T08:00:00+08:00`,
+  }
+}
+
+export function makeFoodPurchase(
+  id: string,
+  date: string,
+  options: { foodId?: string; quantity?: number; unitCost?: number } = {},
+): AppEvent {
+  const quantity = options.quantity ?? 1
+  const unitCost = options.unitCost ?? 10
+  return {
+    id,
+    kind: 'foodPurchase',
+    date,
+    foodId: options.foodId ?? 'basic',
+    quantity,
+    unitCost,
+    totalCost: unitCost * quantity,
+    createdAt: `${date}T12:30:00+08:00`,
+  }
+}
+
+export function makeDecorationPurchase(
+  id: string,
+  date: string,
+  options: { decorationId?: string; costStars?: number } = {},
+): AppEvent {
+  return {
+    id,
+    kind: 'decorationPurchase',
+    date,
+    decorationId: options.decorationId ?? 'scarf',
+    costStars: options.costStars ?? 8,
+    createdAt: `${date}T13:00:00+08:00`,
   }
 }
 

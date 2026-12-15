@@ -5,6 +5,8 @@ export const ROUTE_PATHS = {
   pet: '/pet',
   stats: '/stats',
   settings: '/settings',
+  /** 商城是养成页的子页，不在底部 Tab 中出现 */
+  shop: '/shop',
 } as const
 
 export interface TabItem {

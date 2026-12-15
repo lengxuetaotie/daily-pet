@@ -51,6 +51,6 @@ describe('calcDailyCheckinPoints', () => {
     expect(ECONOMY.checkinDailyCap).toBe(35)
     expect(ECONOMY.feedDailyLimit).toBe(3)
     expect(ECONOMY.stageDays).toEqual([3, 10, 30, 100])
-    expect(ECONOMY.stageIntimacy).toEqual([90, 300, 900, 2900])
+    expect(ECONOMY.stageIntimacy).toEqual([90, 240, 900, 2900])
   })
 })

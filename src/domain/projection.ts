@@ -1,6 +1,7 @@
 import { resolveMood } from './appearance'
 import { buildScoreBreakdown, ECONOMY, type ScoreBreakdown } from './economy'
 import { listActiveHabits } from './habits'
+import { projectInventory, type InventoryBatch } from './inventory'
 import {
   calcCurrentStreak,
   calcLongestStreak,
@@ -46,6 +47,19 @@ export interface AppProjection {
   stageProgress: StageProgress
   todayBreakdown: ScoreBreakdown
   activeHabitIds: string[]
+  /** 库存批次（先进先出） */
+  inventoryBatches: InventoryBatch[]
+  /** 各食物剩余份数 */
+  inventoryQuantities: Record<string, number>
+  inventoryTotal: number
+  /** 今日页自动喂养会吃掉的最老批次食物 */
+  oldestFoodId: string | null
+  /** 今日已喂养次数 */
+  fedCountToday: number
+  /** 今日各食物已购买份数（用于限购） */
+  todayPurchases: Record<string, number>
+  /** 已拥有的装饰 id */
+  ownedDecorations: string[]
 }
 
 export interface ProjectionInput {
@@ -96,6 +110,9 @@ export function projectAppState(input: ProjectionInput): AppProjection {
   let balance = 0
   let stars = 0
   let totalCheckinEvents = 0
+  let fedCountToday = 0
+  const todayPurchases: Record<string, number> = {}
+  const ownedDecorations = new Set<string>()
 
   for (const event of events) {
     switch (event.kind) {
@@ -107,6 +124,7 @@ export function projectAppState(input: ProjectionInput): AppProjection {
       case 'feed':
         intimacy += event.intimacy
         balance += event.balance
+        if (event.date === today) fedCountToday += 1
         break
       case 'makeup':
         balance -= event.cost
@@ -114,10 +132,25 @@ export function projectAppState(input: ProjectionInput): AppProjection {
       case 'star':
         stars += event.stars
         break
+      case 'foodPurchase':
+        // 积分在兑换时扣除
+        balance -= event.totalCost
+        if (event.date === today) {
+          todayPurchases[event.foodId] = (todayPurchases[event.foodId] ?? 0) + event.quantity
+        }
+        break
+      case 'foodGrant':
+        break
+      case 'decorationPurchase':
+        stars -= event.costStars
+        ownedDecorations.add(event.decorationId)
+        break
       case 'appearanceSeen':
         break
     }
   }
+
+  const inventory = projectInventory(events)
 
   let reachedStageCount = 0
   for (let index = 0; index < ECONOMY.stageDays.length; index += 1) {
@@ -177,5 +210,12 @@ export function projectAppState(input: ProjectionInput): AppProjection {
     stageProgress,
     todayBreakdown,
     activeHabitIds,
+    inventoryBatches: inventory.batches,
+    inventoryQuantities: inventory.quantities,
+    inventoryTotal: inventory.total,
+    oldestFoodId: inventory.oldestFoodId,
+    fedCountToday,
+    todayPurchases,
+    ownedDecorations: [...ownedDecorations],
   }
 }

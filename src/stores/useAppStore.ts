@@ -11,12 +11,33 @@ import {
   type CheckinSettlement,
   type CheckinSettlementResult,
 } from '@/domain/checkin'
+import {
+  planDecorationPurchase,
+  planFoodPurchase,
+  planRestock,
+  planStarRewards,
+  settleFeed,
+  type DecorationPurchaseResult,
+  type FeedSettlementResult,
+  type FoodPurchaseResult,
+  type RestockPlan,
+} from '@/domain/commerce'
+import { ECONOMY } from '@/domain/economy'
 import { canAddHabit, isValidHabitName, nextHabitOrder, normalizeHabitName } from '@/domain/habits'
 import { projectAppState } from '@/domain/projection'
 import { createDefaultSettings, isValidReminderTime } from '@/domain/settings'
 import { buildMonthHeatmap, type MonthHeatmap } from '@/domain/stats'
-import type { AppEvent, Habit, LocalDate, PetState, Settings } from '@/domain/types'
+import type { AppEvent, Habit, LocalDate, PetState, Settings, StarReason } from '@/domain/types'
 import { createId, now, todayKey } from '@/platform'
+
+import {
+  INVENTORY_LIMIT,
+  ONBOARDING_GRANT,
+  PURCHASABLE_FOODS,
+  STAR_REWARDS,
+  findDecoration,
+  findFood,
+} from '@/config/commerce'
 
 export type { ImportPlan, ImportPlanResult } from '@/data/transfer/importPlan'
 
@@ -65,6 +86,40 @@ export const useAppStore = defineStore('app', () => {
   const canCreateHabit = computed(() => canAddHabit(habits.value))
   const isReady = computed(() => ready.value)
 
+  /** 今日还能喂几次 */
+  const feedsRemaining = computed(() =>
+    Math.max(0, ECONOMY.feedDailyLimit - projection.value.fedCountToday),
+  )
+
+  /** 今日页原地喂养：有库存时自动吃最老批次 */
+  const feeding = computed(() => ({
+    dailyLimit: ECONOMY.feedDailyLimit,
+    fedCountToday: projection.value.fedCountToday,
+    remaining: feedsRemaining.value,
+    inventoryTotal: projection.value.inventoryTotal,
+    nextFood: findFood(projection.value.oldestFoodId),
+  }))
+
+  /** 库存为空且今日未拒绝时才提示一次「顺手补个货」 */
+  const shouldPromptRestock = computed(
+    () =>
+      projection.value.inventoryTotal === 0 &&
+      feedsRemaining.value > 0 &&
+      settings.value.restockPromptDismissedDate !== today.value,
+  )
+
+  const restockPlan = computed<RestockPlan>(() =>
+    planRestock({
+      feedsRemaining: feedsRemaining.value,
+      balance: projection.value.balance,
+      inventoryTotal: projection.value.inventoryTotal,
+      inventoryLimit: INVENTORY_LIMIT,
+      foods: PURCHASABLE_FOODS,
+      unlockStageCount: projection.value.reachedStageCount,
+      todayPurchases: projection.value.todayPurchases,
+    }),
+  )
+
   async function ensureDeviceId(): Promise<string> {
     const existing = await appRepo.getMeta<string>(META_KEYS.deviceId)
     if (existing) return existing
@@ -92,6 +147,58 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
+  /** 所有写入都走事件表，写完立即同步内存副本触发投影重算 */
+  async function appendEvent(event: AppEvent): Promise<void> {
+    await appRepo.appendEvent(event)
+    events.value = [...events.value, event]
+  }
+
+  /** 首次引导赠送 2 份基础干粮；已赠送过（含导入的备份）不再重复 */
+  async function ensureOnboardingGrant(): Promise<void> {
+    const alreadyGranted = events.value.some(
+      (event) => event.kind === 'foodGrant' && event.source === 'onboarding',
+    )
+    if (alreadyGranted) return
+
+    await appendEvent({
+      id: createId(),
+      kind: 'foodGrant',
+      date: today.value,
+      foodId: ONBOARDING_GRANT.foodId,
+      quantity: ONBOARDING_GRANT.quantity,
+      source: 'onboarding',
+      createdAt: toLocalISODateTime(now()),
+    })
+  }
+
+  async function grantStarRewards(): Promise<void> {
+    const grantedStars: Partial<Record<StarReason, number>> = {}
+    for (const event of events.value) {
+      if (event.kind !== 'star') continue
+      grantedStars[event.reason] = (grantedStars[event.reason] ?? 0) + event.stars
+    }
+
+    const awards = planStarRewards({
+      rewards: STAR_REWARDS,
+      reachedStageCount: projection.value.reachedStageCount,
+      grantedStars,
+      currentStreak: projection.value.currentStreak,
+      longestStreak: projection.value.longestStreak,
+      totalCheckinDays: projection.value.totalCheckinDays,
+    })
+
+    for (const award of awards) {
+      await appendEvent({
+        id: createId(),
+        kind: 'star',
+        date: today.value,
+        stars: award.stars,
+        reason: award.reason,
+        createdAt: toLocalISODateTime(now()),
+      })
+    }
+  }
+
   async function init(force = false): Promise<void> {
     if (loading.value || (ready.value && !force)) return
 
@@ -109,6 +216,7 @@ export const useAppStore = defineStore('app', () => {
       ready.value = true
 
       await persistStageIfNeeded()
+      await ensureOnboardingGrant()
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : '数据加载失败'
       throw cause
@@ -203,11 +311,114 @@ export const useAppStore = defineStore('app', () => {
       await appRepo.appendEvent(event)
       events.value = [...events.value, event]
       await persistStageIfNeeded()
+      await grantStarRewards()
     } finally {
       pendingHabitId.value = null
     }
 
     return { ok: true, settlement }
+  }
+
+  /** 今日页原地喂养：不传 foodId 时自动消耗最老批次 */
+  async function feed(foodId?: string): Promise<FeedSettlementResult> {
+    refreshToday()
+
+    const result = settleFeed({
+      food: findFood(foodId ?? projection.value.oldestFoodId),
+      fedCountToday: projection.value.fedCountToday,
+      dailyLimit: ECONOMY.feedDailyLimit,
+      inventory: projection.value.inventoryQuantities,
+    })
+    if (!result.ok) return result
+
+    await appendEvent({
+      id: createId(),
+      kind: 'feed',
+      date: today.value,
+      foodId: result.foodId,
+      intimacy: result.intimacy,
+      balance: 0,
+      createdAt: toLocalISODateTime(now()),
+    })
+
+    return result
+  }
+
+  async function buyFood(foodId: string, quantity = 1): Promise<FoodPurchaseResult> {
+    refreshToday()
+
+    const result = planFoodPurchase({
+      food: findFood(foodId),
+      quantity,
+      balance: projection.value.balance,
+      inventoryTotal: projection.value.inventoryTotal,
+      inventoryLimit: INVENTORY_LIMIT,
+      unlockStageCount: projection.value.reachedStageCount,
+      purchasedToday: projection.value.todayPurchases[foodId] ?? 0,
+    })
+    if (!result.ok) return result
+
+    await appendEvent({
+      id: createId(),
+      kind: 'foodPurchase',
+      date: today.value,
+      foodId: result.plan.foodId,
+      quantity: result.plan.quantity,
+      unitCost: result.plan.unitCost,
+      totalCost: result.plan.totalCost,
+      createdAt: toLocalISODateTime(now()),
+    })
+
+    return result
+  }
+
+  /** 一键补货：按今日剩余喂养次数自动组合，逐条落 foodPurchase */
+  async function restock(): Promise<RestockPlan> {
+    refreshToday()
+
+    const plan = restockPlan.value
+    for (const line of plan.lines) {
+      await appendEvent({
+        id: createId(),
+        kind: 'foodPurchase',
+        date: today.value,
+        foodId: line.foodId,
+        quantity: line.quantity,
+        unitCost: line.unitCost,
+        totalCost: line.subtotal,
+        createdAt: toLocalISODateTime(now()),
+      })
+    }
+
+    return plan
+  }
+
+  async function buyDecoration(decorationId: string): Promise<DecorationPurchaseResult> {
+    refreshToday()
+
+    const result = planDecorationPurchase({
+      decoration: findDecoration(decorationId),
+      stars: projection.value.stars,
+      owned: projection.value.ownedDecorations,
+    })
+    if (!result.ok) return result
+
+    await appendEvent({
+      id: createId(),
+      kind: 'decorationPurchase',
+      date: today.value,
+      decorationId: result.decorationId,
+      costStars: result.costStars,
+      createdAt: toLocalISODateTime(now()),
+    })
+
+    return result
+  }
+
+  /** 拒绝「顺手补个货」：写入当天日期，当天不再打扰 */
+  async function dismissRestockPrompt(): Promise<boolean> {
+    refreshToday()
+    return updateSettings({ restockPromptDismissedDate: today.value })
   }
 
   async function updatePetName(name: string): Promise<boolean> {
@@ -291,12 +502,21 @@ export const useAppStore = defineStore('app', () => {
     activeHabits,
     canCreateHabit,
     isReady,
+    feedsRemaining,
+    feeding,
+    shouldPromptRestock,
+    restockPlan,
     init,
     refreshToday,
     addHabit,
     updateHabit,
     archiveHabit,
     checkin,
+    feed,
+    buyFood,
+    restock,
+    buyDecoration,
+    dismissRestockPrompt,
     updatePetName,
     updateSettings,
     exportSnapshot,

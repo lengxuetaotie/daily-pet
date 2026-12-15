@@ -168,4 +168,92 @@ describe('prepareImport', () => {
     if (result.ok) return
     expect(result.errors.some((error) => error.includes('上限 3 个'))).toBe(true)
   })
+
+  it('接受食物赠送 / 兑换、喂养与装饰事件', async () => {
+    const events: AppEvent[] = [
+      {
+        id: 'g1',
+        kind: 'foodGrant',
+        date: '2026-12-15',
+        foodId: 'basic',
+        quantity: 2,
+        source: 'onboarding',
+        createdAt: '2026-12-15T08:00:00+08:00',
+      },
+      {
+        id: 'p1',
+        kind: 'foodPurchase',
+        date: '2026-12-15',
+        foodId: 'snack',
+        quantity: 2,
+        unitCost: 6,
+        totalCost: 12,
+        createdAt: '2026-12-15T09:00:00+08:00',
+      },
+      {
+        id: 'f1',
+        kind: 'feed',
+        date: '2026-12-15',
+        foodId: 'basic',
+        intimacy: 10,
+        balance: 0,
+        createdAt: '2026-12-15T10:00:00+08:00',
+      },
+      {
+        id: 'd1',
+        kind: 'decorationPurchase',
+        date: '2026-12-15',
+        decorationId: 'scarf',
+        costStars: 8,
+        createdAt: '2026-12-15T11:00:00+08:00',
+      },
+    ]
+
+    const result = await prepareImport(await makeRaw(makeData(events)), '2026-12-15')
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.plan.data.events).toHaveLength(4)
+  })
+
+  it('拒绝超过每日限购或库存上限的食物事件', async () => {
+    const overLimit = await makeRaw(
+      makeData([
+        {
+          id: 'p1',
+          kind: 'foodPurchase',
+          date: '2026-12-15',
+          foodId: 'snack',
+          quantity: 3,
+          unitCost: 6,
+          totalCost: 18,
+          createdAt: '2026-12-15T09:00:00+08:00',
+        },
+      ]),
+    )
+    const limitResult = await prepareImport(overLimit, '2026-12-15')
+    expect(limitResult.ok).toBe(false)
+    if (!limitResult.ok) {
+      expect(limitResult.errors.some((error) => error.includes('每日限购'))).toBe(true)
+    }
+
+    const overflow = await makeRaw(
+      makeData([
+        {
+          id: 'g1',
+          kind: 'foodGrant',
+          date: '2026-12-15',
+          foodId: 'basic',
+          quantity: 13,
+          source: 'milestone',
+          createdAt: '2026-12-15T08:00:00+08:00',
+        },
+      ]),
+    )
+    const overflowResult = await prepareImport(overflow, '2026-12-15')
+    expect(overflowResult.ok).toBe(false)
+    if (!overflowResult.ok) {
+      expect(overflowResult.errors.some((error) => error.includes('库存超过上限'))).toBe(true)
+    }
+  })
 })

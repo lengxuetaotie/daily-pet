@@ -31,6 +31,9 @@ export interface Habit {
 
 export type Mood = 'happy' | 'normal' | 'down' | 'sad'
 
+/** 星星收入/支出原因；decorationPurchase 走独立事件，这里只记录收入与历史兑换 */
+export type StarReason = 'stageUp' | 'streak7' | 'streak30' | 'days100' | 'redeem'
+
 /** 事件：唯一写入单位，append-only，不可修改 */
 export type AppEvent =
   | {
@@ -49,8 +52,43 @@ export type AppEvent =
       id: string
       kind: 'feed'
       date: LocalDate
+      /** 被吃掉的库存批次所属食物；旧版数据可能缺失，投影时按最老批次兜底 */
+      foodId?: string
+      /** 本次喂养增加的亲密度 */
       intimacy: number
+      /** 始终为 0：食物在兑换时已扣积分，喂养不再扣分 */
       balance: number
+      createdAt: ISODateTime
+    }
+  | {
+      id: string
+      kind: 'foodPurchase'
+      date: LocalDate
+      foodId: string
+      /** 份数，正整数 */
+      quantity: number
+      /** 单份价格快照，便于回放当时的定价 */
+      unitCost: number
+      totalCost: number
+      createdAt: ISODateTime
+    }
+  | {
+      id: string
+      kind: 'foodGrant'
+      date: LocalDate
+      foodId: string
+      quantity: number
+      /** onboarding=首次引导，milestone=里程碑，evolution=阶段进化 */
+      source: 'onboarding' | 'milestone' | 'evolution'
+      createdAt: ISODateTime
+    }
+  | {
+      id: string
+      kind: 'decorationPurchase'
+      date: LocalDate
+      decorationId: string
+      /** 正数，结算时从星星余额扣 */
+      costStars: number
       createdAt: ISODateTime
     }
   | {
@@ -69,7 +107,7 @@ export type AppEvent =
       date: LocalDate
       /** 可为负（未来兑换装饰） */
       stars: number
-      reason: 'stageUp' | 'streak7' | 'streak30' | 'days100' | 'redeem'
+      reason: StarReason
       createdAt: ISODateTime
     }
   | {
@@ -91,5 +129,7 @@ export interface Settings {
   lastBackupAt?: ISODateTime
   /** 用于判定跨天 & 通知补发 */
   lastSeenDate?: LocalDate
+  /** 用户拒绝「顺手补个货」的日期；当天不再打扰 */
+  restockPromptDismissedDate?: LocalDate
   schemaVersion: number
 }

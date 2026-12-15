@@ -4,6 +4,7 @@ import { isValidReminderTime, SCHEMA_VERSION } from '@/domain/settings'
 import type { Mood } from '@/domain/types'
 
 import { APP_NAME } from '@/constants/app'
+import { DECORATIONS, FOODS, INVENTORY_LIMIT } from '@/config/commerce'
 
 import {
   SNAPSHOT_FORMAT,
@@ -17,8 +18,21 @@ export interface ValidationResult {
   errors: string[]
 }
 
-const KNOWN_EVENT_KINDS = new Set(['checkin', 'feed', 'makeup', 'star', 'appearanceSeen'])
+const KNOWN_EVENT_KINDS = new Set([
+  'checkin',
+  'feed',
+  'makeup',
+  'star',
+  'appearanceSeen',
+  'foodPurchase',
+  'foodGrant',
+  'decorationPurchase',
+])
 const MOODS = new Set<Mood>(['happy', 'normal', 'down', 'sad'])
+const GRANT_SOURCES = new Set(['onboarding', 'milestone', 'evolution'])
+const FOOD_IDS = new Set(FOODS.map((food) => food.id))
+const FOOD_DAILY_LIMITS = new Map(FOODS.map((food) => [food.id, food.dailyLimit]))
+const DECORATION_IDS = new Set(DECORATIONS.map((decoration) => decoration.id))
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -34,6 +48,10 @@ function isFiniteNumber(value: unknown): value is number {
 
 function isCount(value: unknown): value is number {
   return isFiniteNumber(value) && value >= 0
+}
+
+function isPositiveInt(value: unknown): value is number {
+  return isFiniteNumber(value) && Number.isInteger(value) && value > 0
 }
 
 /** 导入前的结构校验：系统边界必须严格校验，任何失败都不落库 */
@@ -128,6 +146,8 @@ function validateEvents(value: unknown, habitIds: Set<string>, errors: string[])
   const checkinKeys = new Set<string>()
   const feedPerDay = new Map<string, number>()
   const makeupPerMonth = new Map<string, number>()
+  const purchasePerDay = new Map<string, number>()
+  let inventoryTotal = 0
 
   value.forEach((event, index) => {
     if (!isRecord(event)) {
@@ -169,11 +189,64 @@ function validateEvents(value: unknown, habitIds: Set<string>, errors: string[])
         if (!isCount(event.intimacy) || !isCount(event.balance)) {
           errors.push(`events[${index}] 积分字段非法`)
         }
+        // 旧版数据可能没有 foodId；有值时必须是已知食物
+        if (event.foodId !== undefined && !FOOD_IDS.has(String(event.foodId))) {
+          errors.push(`events[${index}] 引用了未知食物`)
+        }
+        inventoryTotal = Math.max(0, inventoryTotal - 1)
         const count = (feedPerDay.get(event.date) ?? 0) + 1
         feedPerDay.set(event.date, count)
         if (count > ECONOMY.feedDailyLimit) {
           errors.push(`${event.date} 的喂养次数超过上限 ${ECONOMY.feedDailyLimit}`)
         }
+        break
+      }
+      case 'foodGrant': {
+        if (!isNonEmptyString(event.foodId) || !FOOD_IDS.has(event.foodId)) {
+          errors.push(`events[${index}] 引用了未知食物`)
+          break
+        }
+        if (!isPositiveInt(event.quantity)) errors.push(`events[${index}].quantity 非法`)
+        if (typeof event.source !== 'string' || !GRANT_SOURCES.has(event.source)) {
+          errors.push(`events[${index}].source 非法`)
+        }
+        inventoryTotal += Number(event.quantity)
+        if (inventoryTotal > INVENTORY_LIMIT) {
+          errors.push(`库存超过上限 ${INVENTORY_LIMIT} 份`)
+        }
+        break
+      }
+      case 'foodPurchase': {
+        if (!isNonEmptyString(event.foodId) || !FOOD_IDS.has(event.foodId)) {
+          errors.push(`events[${index}] 引用了未知食物`)
+          break
+        }
+        if (!isPositiveInt(event.quantity)) {
+          errors.push(`events[${index}].quantity 非法`)
+          break
+        }
+        if (!isCount(event.unitCost)) errors.push(`events[${index}].unitCost 非法`)
+        if (!isCount(event.totalCost) || event.totalCost !== Number(event.unitCost) * event.quantity) {
+          errors.push(`events[${index}].totalCost 与单价 / 份数不匹配`)
+        }
+        const key = `${event.foodId}:${event.date}`
+        const purchased = (purchasePerDay.get(key) ?? 0) + event.quantity
+        purchasePerDay.set(key, purchased)
+        const dailyLimit = FOOD_DAILY_LIMITS.get(event.foodId)
+        if (dailyLimit !== null && dailyLimit !== undefined && purchased > dailyLimit) {
+          errors.push(`${event.date} 的 ${event.foodId} 购买份数超过每日限购 ${dailyLimit}`)
+        }
+        inventoryTotal += event.quantity
+        if (inventoryTotal > INVENTORY_LIMIT) {
+          errors.push(`库存超过上限 ${INVENTORY_LIMIT} 份`)
+        }
+        break
+      }
+      case 'decorationPurchase': {
+        if (!isNonEmptyString(event.decorationId) || !DECORATION_IDS.has(event.decorationId)) {
+          errors.push(`events[${index}] 引用了未知装饰`)
+        }
+        if (!isCount(event.costStars)) errors.push(`events[${index}].costStars 非法`)
         break
       }
       case 'makeup': {
@@ -213,6 +286,12 @@ function validateSettings(value: unknown, errors: string[]): void {
     errors.push('settings.theme 非法')
   }
   if (!isFiniteNumber(value.schemaVersion)) errors.push('settings.schemaVersion 非法')
+  if (
+    value.restockPromptDismissedDate !== undefined &&
+    !isValidLocalDate(value.restockPromptDismissedDate)
+  ) {
+    errors.push('settings.restockPromptDismissedDate 非法')
+  }
 }
 
 /** 校验和是否匹配（防截断 / 手改） */
