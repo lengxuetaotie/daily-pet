@@ -1,6 +1,6 @@
 # 宠物打卡（pet-habit）
 
-手机端本地优先的打卡养成 App。当前为 **M1 核心循环 + 商城与喂养**：习惯创建与管理、每日打卡结算、宠物成长与外观、统计月历、提醒配置、JSON 导出导入、食物兑换与喂养、装饰兑换全部可用，数据只存在本机。
+手机端本地优先的打卡养成 App。当前为 **M1 核心循环 + 商城与喂养 + 本地通知提醒**：习惯创建与管理、每日打卡结算、宠物成长与外观、统计月历、每日本地通知、JSON 导出导入、食物兑换与喂养、装饰兑换全部可用，数据只存在本机。
 
 架构依据：[docs/技术架构方案.md](docs/技术架构方案.md)。
 
@@ -10,7 +10,7 @@
 - Vant 4（按需引入）+ Pinia + Vue Router 4
 - Vite + pnpm + Vitest
 - Dexie（IndexedDB，事件表 append-only + 投影计算）
-- Capacitor 7（原生外壳，M2 接入，当前仅保留配置）
+- Capacitor 7 + `@capacitor/local-notifications`（原生外壳与本地通知）
 
 ## 已实现功能（M1）
 
@@ -21,7 +21,7 @@
 | 图鉴 | 四阶段形态（已解锁/未解锁）、装饰收集与佩戴切换、进化与里程碑赠送的特别料理                            |
 | 商城 | 一键补货（按今日剩余喂养次数自动组合）、四种食物兑换与限购 / 解锁提示、库存汇总、3 个基础装饰（星星购买、可佩戴） |
 | 数据 | 累计/当前/最长连续天数、本月打卡、累计次数与亲密度、月历热力（漏卡日期可点击补签）                                 |
-| 我的 | 宠物改名、习惯管理（编辑/归档）、提醒开关与时间（仅存配置）、JSON 导出/导入（校验和 + 预览 + 自动备份）、版本信息 |
+| 我的 | 宠物改名、习惯管理（编辑/归档）、提醒开关与时间（驱动每日本地通知）、JSON 导出/导入（校验和 + 预览 + 自动备份）、版本信息 |
 
 商城与图鉴都是养成页的子页（`/shop`、`/codex`，进入后隐藏底部 Tab，不新增底部 Tab）。食物与装饰价格、星星产出集中在 `src/config/commerce.ts`，补签规则集中在 `src/config/makeup.ts`，domain 层只做规则计算。
 
@@ -58,6 +58,7 @@
 │   │   ├── habits.ts            # 习惯上限与顺序
 │   │   ├── stats.ts             # 月历热力
 │   │   ├── settings.ts          # 默认设置与提醒时间校验
+│   │   ├── reminder.ts          # 每日提醒排期计划、中性文案、下次提醒时间
 │   │   ├── calendar.ts          # 本地日期键、跨天、月份网格
 │   │   └── __tests__/
 │   ├── data
@@ -68,6 +69,7 @@
 │   ├── platform                 # 系统能力适配层唯一入口
 │   │   ├── clock.ts             # 可注入时钟
 │   │   ├── file.ts              # 下载 / 选择 JSON（后续替换为 Capacitor）
+│   │   ├── notifications.ts     # 本地通知：能力探测、权限、频道、每日排期、点击回调
 │   │   └── id.ts
 │   ├── stores
 │   │   ├── useAppStore.ts       # 状态容器 + 编排（规则全部在 domain）
@@ -149,12 +151,27 @@ pnpm preview
 - 唯一事实来源是 `events` 事件表（append-only），亲密度、余额、阶段、连续天数、库存、装饰与补签卡均实时投影计算，重开应用结果一致。
 - 事件类型：`checkin` / `feed` / `foodPurchase` / `foodGrant` / `decorationPurchase` / `decorationEquip` / `makeup` / `makeupCardGrant` / `star` / `appearanceSeen`；导入校验会检查食物 id、每日限购、库存上限、装饰 id 与佩戴归属、补签月度上限与补签卡余额。
 - 导出只包含原始事实 + `checksum` + `schemaVersion`；导入前做结构校验、校验和校验、影响预览，用户确认后在事务内覆盖并自动备份（最多保留 3 份）。
-- 提醒目前只持久化 `reminderEnabled` / `reminderTime`，通知能力在 M2 原生外壳接入。
+- 提醒只保存 `reminderEnabled` / `reminderTime` 两个配置项；通知排期是派生行为，不进事件表，因此不影响任何经济与成长数值。
 
-## 原生外壳（后续 M2）
+## 本地通知提醒
+
+- 能力全部收在 `src/platform/notifications.ts`，业务层只调用 `syncDailyReminder` / `onReminderTap` / `getReminderCapability`；domain 层 `src/domain/reminder.ts` 只算排期计划与文案。
+- **单个全局时间**：固定通知 id `1001`，`on: { hour, minute }` + `repeats: true`（每天重复），开启或改时间时先取消再重排，关闭时取消。每次冷启动、回到前台、设置变更都会重新对齐一次，天然幂等。
+- **Android 13+**：排期前 `checkPermissions`，未授予才 `requestPermissions`；被拒绝的状态会随 `reminderStatus = 'denied'` 回传到「我的」页，展示「设置 → 应用 → 通知」的引导文案。授权后创建 `daily-reminder` 通知频道（importance 3）。
+- **重启恢复**：插件自带 `RECEIVE_BOOT_COMPLETED` / `WAKE_LOCK` 权限与 `LocalNotificationRestoreReceiver`，设备重启后由原生侧重新拉起已排期的通知，不需要 JS 参与。
+- **点击落地**：通知携带 `extra.route = '/home'`，`localNotificationActionPerformed` 监听后 `router.replace('/home')`，回到今日页。
+- **Web 降级**：浏览器环境不调用系统通知 API，返回 `status: 'unsupported'` 且不抛错；「我的」页改为说明「网页预览只在应用打开时提示，配置已保存，安装 Android 版后生效」。
+- 文案中性不催逼：标题「今天的习惯，慢慢来」，正文「到点了，方便时看一眼今天的打卡就好。」，用尽可用词断言测试锁定，避免出现「必须 / 失败 / 又忘」一类措辞。
+
+## 原生外壳与打包
 
 ```bash
-pnpm add @capacitor/android && pnpm exec cap add android
-pnpm add @capacitor/ios && pnpm exec cap add ios
+pnpm build
+pnpm exec cap add android   # 仓库内已有 android/，可随时删除后重新生成
 pnpm cap:sync
+cd android && ./gradlew assembleDebug
 ```
+
+- `android/` 由 `cap add/sync` 生成，提交里保留了一份可直接打开的工程，删除后能原样重建；`android/app/build`、`android/.gradle`、`local.properties` 与 `artifacts/` 均为本地产物，不入库。
+- debug 包位于 `artifacts/pet-habit-debug.apk`（本地构建，debug 签名），可直接安装到真机验收。
+- `.github/workflows/android-debug.yml` 在 CI 中重建 `android/`、校验 Gradle wrapper 四件套后打包，并上传 APK 产物。

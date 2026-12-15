@@ -390,6 +390,27 @@ describe('useAppStore', () => {
     expect(reopened.projection.ownedDecorations).toEqual(['scarf'])
   })
 
+  it('提醒开关与时间落设置，Web 环境降级不抛错，重开保留', async () => {
+    const store = freshStore()
+    await store.init()
+
+    expect(store.reminderStatus).toBe('disabled')
+    expect(['web', 'unsupported']).toContain(store.reminderCapability)
+
+    expect(await store.updateSettings({ reminderEnabled: true, reminderTime: '21:30' })).toBe(true)
+    expect(store.settings.reminderEnabled).toBe(true)
+    expect(store.settings.reminderTime).toBe('21:30')
+    expect(store.reminderStatus).toBe('unsupported')
+
+    expect(await store.updateSettings({ reminderTime: '25:00' })).toBe(false)
+    expect(store.settings.reminderTime).toBe('21:30')
+
+    const reopened = freshStore()
+    await reopened.init()
+    expect(reopened.settings.reminderEnabled).toBe(true)
+    expect(reopened.settings.reminderTime).toBe('21:30')
+  })
+
   it('解锁阶段与连续 7 天时发放星星，且不会重复发放', async () => {
     clockAt(10)
     const store = freshStore()

@@ -48,7 +48,21 @@ async function saveName() {
 
 async function toggleReminder(value: boolean) {
   await app.updateSettings({ reminderEnabled: value })
-  show(value ? '已开启提醒配置（通知能力待原生外壳）' : '已关闭提醒配置', 'info')
+
+  if (!value) {
+    show('已关闭每日提醒', 'info')
+    return
+  }
+
+  if (app.reminderStatus === 'scheduled') {
+    show(`已开启，每天 ${app.settings.reminderTime} 提醒`, 'success')
+  } else if (app.reminderStatus === 'denied') {
+    show('通知权限被拒绝，请到系统设置中允许', 'error')
+  } else if (app.reminderStatus === 'unsupported') {
+    show('当前环境不支持系统通知，配置已保存', 'info')
+  } else {
+    show('已开启提醒配置', 'info')
+  }
 }
 
 function openTimePicker() {
@@ -61,8 +75,41 @@ async function saveReminderTime() {
   const [hour, minute] = timeDraft.value
   const ok = await app.updateSettings({ reminderTime: `${hour}:${minute}` })
   timePickerVisible.value = false
-  show(ok ? '提醒时间已保存' : '提醒时间不合法', ok ? 'success' : 'error')
+
+  if (!ok) {
+    show('提醒时间不合法', 'error')
+    return
+  }
+  if (app.settings.reminderEnabled && app.reminderStatus === 'scheduled') {
+    show(`已改为每天 ${hour}:${minute} 提醒`)
+  } else {
+    show('提醒时间已保存')
+  }
 }
+
+const reminderNote = computed(() => {
+  const time = app.settings.reminderTime
+  if (app.reminderCapability === 'web') {
+    return `网页预览只在应用打开时提示，无法定时弹系统通知；配置已保存，安装 Android 版后每天 ${time} 生效。`
+  }
+
+  if (!app.settings.reminderEnabled) {
+    return '提醒已关闭；打开后可每天收到一次温和提示，随时可以再关。'
+  }
+
+  switch (app.reminderStatus) {
+    case 'scheduled':
+      return `已安排每天 ${time} 的本地通知，点击通知会回到今日页。`
+    case 'denied':
+      return '系统通知权限被拒绝：请到手机「设置 → 应用 → 宠物打卡 → 通知」允许通知，再回来重新打开提醒。'
+    case 'unsupported':
+      return `当前环境不支持系统通知，配置已保存（每天 ${time}）。`
+    case 'error':
+      return '提醒排期失败，可重新打开提醒或重启应用后再试。'
+    default:
+      return `正在检查通知权限…（每天 ${time}）`
+  }
+})
 
 function openCreateHabit() {
   if (!app.canCreateHabit) {
@@ -167,7 +214,7 @@ async function confirmImport() {
       <van-cell title="当前阶段" :value="`${app.projection.reachedStageCount} / 4 已解锁`" />
     </van-cell-group>
 
-    <SectionCard title="提醒" subtitle="仅保存配置，通知能力将在原生外壳阶段接入">
+    <SectionCard title="提醒" subtitle="每天一次本地通知，时间与开关即时生效">
       <van-cell center title="每日提醒" label="固定单个全局时间，避免打扰">
         <template #right-icon>
           <van-switch
@@ -183,9 +230,7 @@ async function confirmImport() {
         is-link
         @click="openTimePicker"
       />
-      <p class="settings-note">
-        当前版本仅持久化提醒配置，不会真的触发通知；接入 Capacitor 原生外壳后生效。
-      </p>
+      <p class="settings-note">{{ reminderNote }}</p>
     </SectionCard>
 
     <SectionCard title="习惯管理" subtitle="最多 3 个启用习惯，归档不删除历史">

@@ -1,15 +1,37 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onBeforeUnmount, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 
+import { onReminderTap } from '@/platform'
 import { useBootstrapStore } from '@/stores/useBootstrap'
 import AppFeedback from '@/ui/components/AppFeedback.vue'
 import TabBar from '@/ui/layout/TabBar.vue'
 import { useDayWatcher } from '@/ui/composables/useToday'
 
 const bootstrap = useBootstrapStore()
+const router = useRouter()
+
+let disposeTap: (() => void) | null = null
+
+function handleVisibilityChange() {
+  if (document.visibilityState === 'visible') {
+    bootstrap.refreshToday()
+    void bootstrap.syncReminder()
+  }
+}
 
 onMounted(() => {
   void bootstrap.init()
+  // 点击通知回到今日页；应用在后台时也会重新落到今日
+  disposeTap = onReminderTap(() => {
+    void router.replace('/home')
+  })
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+})
+
+onBeforeUnmount(() => {
+  disposeTap?.()
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 
 useDayWatcher(() => {

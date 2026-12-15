@@ -4,8 +4,8 @@ import { computed } from 'vue'
 import { useAppStore } from './useAppStore'
 
 /**
- * 启动流程：迁移 → 载入 → 派生 → （原生外壳阶段）注册提醒。
- * M1 中通知不接入，提醒只做配置持久化。
+ * 启动流程：载入数据 → 派生状态 → 同步每日提醒。
+ * 提醒排期失败不会阻断启动。
  */
 export const useBootstrapStore = defineStore('bootstrap', () => {
   const app = useAppStore()
@@ -22,5 +22,9 @@ export const useBootstrapStore = defineStore('bootstrap', () => {
     return app.refreshToday()
   }
 
-  return { ready, loading, error, init, refreshToday }
+  function syncReminder() {
+    return app.syncReminder()
+  }
+
+  return { ready, loading, error, init, refreshToday, syncReminder }
 })

@@ -40,7 +40,8 @@ import { createDefaultSettings, isValidReminderTime } from '@/domain/settings'
 import { buildMonthHeatmap, type MonthHeatmap } from '@/domain/stats'
 import { collectManualCheckinDates } from '@/domain/streak'
 import type { AppEvent, Habit, LocalDate, PetState, Settings, StarReason } from '@/domain/types'
-import { createId, now, todayKey } from '@/platform'
+import { createId, getReminderCapability, now, syncDailyReminder, todayKey } from '@/platform'
+import type { ReminderCapability, ReminderSyncResult, ReminderSyncStatus } from '@/platform'
 
 import {
   DECORATION_IDS,
@@ -85,6 +86,8 @@ export const useAppStore = defineStore('app', () => {
   const loading = ref(false)
   const error = ref<string | null>(null)
   const pendingHabitId = ref<string | null>(null)
+  const reminderCapability = ref<ReminderCapability>(getReminderCapability())
+  const reminderStatus = ref<ReminderSyncStatus | 'unknown'>('unknown')
 
   const projection = computed(() =>
     projectAppState({
@@ -300,6 +303,25 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
+  /** 依据当前设置重排每日提醒；失败只记录状态，不阻断业务流程 */
+  async function syncReminder(): Promise<ReminderSyncResult> {
+    reminderCapability.value = getReminderCapability()
+    try {
+      const result = await syncDailyReminder({
+        enabled: settings.value.reminderEnabled,
+        time: settings.value.reminderTime,
+      })
+      reminderStatus.value = result.status
+      return result
+    } catch (cause) {
+      reminderStatus.value = 'error'
+      return {
+        status: 'error',
+        reason: cause instanceof Error ? cause.message : 'schedule_failed',
+      }
+    }
+  }
+
   async function init(force = false): Promise<void> {
     if (loading.value || (ready.value && !force)) return
 
@@ -321,6 +343,7 @@ export const useAppStore = defineStore('app', () => {
       await ensureOnboardingGrant()
       await grantMakeupCards()
       await grantFeastRewards()
+      await syncReminder()
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : '数据加载失败'
       throw cause
@@ -603,6 +626,10 @@ export const useAppStore = defineStore('app', () => {
     const next: Settings = { ...settings.value, ...patch }
     await appRepo.saveSettings(next)
     settings.value = next
+
+    if (patch.reminderEnabled !== undefined || patch.reminderTime !== undefined) {
+      await syncReminder()
+    }
     return true
   }
 
@@ -659,6 +686,8 @@ export const useAppStore = defineStore('app', () => {
     ready,
     loading,
     error,
+    reminderCapability,
+    reminderStatus,
     projection,
     activeHabits,
     canCreateHabit,
@@ -671,6 +700,7 @@ export const useAppStore = defineStore('app', () => {
     makeupLeftThisMonth,
     init,
     refreshToday,
+    syncReminder,
     addHabit,
     updateHabit,
     archiveHabit,
