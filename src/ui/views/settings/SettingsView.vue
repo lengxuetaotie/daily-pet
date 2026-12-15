@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
-import { describeHabitGoal } from '@/domain/habits'
+import { describeHabitGoal, SETTINGS_PET_COPY, SETTINGS_REMINDER_COPY } from '@/constants/copy'
 import type { Habit } from '@/domain/types'
 import { APP_VERSION } from '@/constants/app'
 import { useAppStore, type ImportPlan } from '@/stores/useAppStore'
@@ -40,29 +40,29 @@ function openNameDialog() {
 async function saveName() {
   const ok = await app.updatePetName(petNameDraft.value)
   if (!ok) {
-    show('名字不能为空', 'error')
+    show(SETTINGS_PET_COPY.renameEmpty, 'error')
     return
   }
   nameDialogVisible.value = false
-  show('已更新宠物名字')
+  show(SETTINGS_PET_COPY.renameSaved)
 }
 
 async function toggleReminder(value: boolean) {
   await app.updateSettings({ reminderEnabled: value })
 
   if (!value) {
-    show('已关闭每日提醒', 'info')
+    show(SETTINGS_REMINDER_COPY.toastOff, 'info')
     return
   }
 
   if (app.reminderStatus === 'scheduled') {
-    show(`已开启，每天 ${app.settings.reminderTime} 提醒`, 'success')
+    show(SETTINGS_REMINDER_COPY.toastOn(app.settings.reminderTime), 'success')
   } else if (app.reminderStatus === 'denied') {
-    show('通知权限被拒绝，请到系统设置中允许', 'error')
+    show(SETTINGS_REMINDER_COPY.toastDenied, 'error')
   } else if (app.reminderStatus === 'unsupported') {
-    show('当前环境不支持系统通知，配置已保存', 'info')
+    show(SETTINGS_REMINDER_COPY.toastUnsupported, 'info')
   } else {
-    show('已开启提醒配置', 'info')
+    show(SETTINGS_REMINDER_COPY.toastEnabled, 'info')
   }
 }
 
@@ -78,37 +78,32 @@ async function saveReminderTime() {
   timePickerVisible.value = false
 
   if (!ok) {
-    show('提醒时间不合法', 'error')
+    show(SETTINGS_REMINDER_COPY.toastInvalidTime, 'error')
     return
   }
   if (app.settings.reminderEnabled && app.reminderStatus === 'scheduled') {
-    show(`已改为每天 ${hour}:${minute} 提醒`)
+    show(SETTINGS_REMINDER_COPY.toastTimeChanged(`${hour}:${minute}`))
   } else {
-    show('提醒时间已保存')
+    show(SETTINGS_REMINDER_COPY.toastTimeSaved)
   }
 }
 
 const reminderNote = computed(() => {
   const time = app.settings.reminderTime
-  if (app.reminderCapability === 'web') {
-    return `网页预览只在应用打开时提示，无法定时弹系统通知；配置已保存，安装 Android 版后每天 ${time} 生效。`
-  }
-
-  if (!app.settings.reminderEnabled) {
-    return '提醒已关闭；打开后可每天收到一次温和提示，随时可以再关。'
-  }
+  if (app.reminderCapability === 'web') return SETTINGS_REMINDER_COPY.noteWeb(time)
+  if (!app.settings.reminderEnabled) return SETTINGS_REMINDER_COPY.noteOff
 
   switch (app.reminderStatus) {
     case 'scheduled':
-      return `已安排每天 ${time} 的本地通知，点击通知会回到今日页。`
+      return SETTINGS_REMINDER_COPY.noteScheduled(time)
     case 'denied':
-      return '系统通知权限被拒绝：请到手机「设置 → 应用 → 宠物打卡 → 通知」允许通知，再回来重新打开提醒。'
+      return SETTINGS_REMINDER_COPY.noteDenied
     case 'unsupported':
-      return `当前环境不支持系统通知，配置已保存（每天 ${time}）。`
+      return SETTINGS_REMINDER_COPY.noteUnsupported(time)
     case 'error':
-      return '提醒排期失败，可重新打开提醒或重启应用后再试。'
+      return SETTINGS_REMINDER_COPY.noteError
     default:
-      return `正在检查通知权限…（每天 ${time}）`
+      return SETTINGS_REMINDER_COPY.noteChecking(time)
   }
 })
 
@@ -219,8 +214,11 @@ async function confirmImport() {
       <van-cell title="当前阶段" :value="`${app.projection.reachedStageCount} / 4 已解锁`" />
     </van-cell-group>
 
-    <SectionCard title="提醒" subtitle="每天一次本地通知，时间与开关即时生效">
-      <van-cell center title="每日提醒" label="固定单个全局时间，避免打扰">
+    <SectionCard
+      :title="SETTINGS_REMINDER_COPY.sectionTitle"
+      :subtitle="SETTINGS_REMINDER_COPY.sectionSubtitle"
+    >
+      <van-cell center :title="SETTINGS_REMINDER_COPY.cellTitle" :label="SETTINGS_REMINDER_COPY.cellLabel">
         <template #right-icon>
           <van-switch
             :model-value="app.settings.reminderEnabled"
@@ -230,7 +228,7 @@ async function confirmImport() {
         </template>
       </van-cell>
       <van-cell
-        title="提醒时间"
+        :title="SETTINGS_REMINDER_COPY.timeTitle"
         :value="app.settings.reminderTime"
         is-link
         @click="openTimePicker"
@@ -308,20 +306,25 @@ async function confirmImport() {
 
     <van-dialog
       v-model:show="nameDialogVisible"
-      title="宠物名字"
+      :title="SETTINGS_PET_COPY.renameTitle"
       show-cancel-button
       confirm-button-text="保存"
       @confirm="saveName"
     >
       <div class="dialog-field">
-        <van-field v-model="petNameDraft" maxlength="8" placeholder="给宠物起个名字" />
+        <van-field
+          v-model="petNameDraft"
+          maxlength="8"
+          :placeholder="SETTINGS_PET_COPY.renamePlaceholder"
+        />
+        <p class="dialog-field__hint">{{ SETTINGS_PET_COPY.renameHint }}</p>
       </div>
     </van-dialog>
 
     <van-popup v-model:show="timePickerVisible" position="bottom" round safe-area-inset-bottom>
       <van-time-picker
         v-model="timeDraft"
-        title="提醒时间"
+        :title="SETTINGS_REMINDER_COPY.pickerTitle"
         @confirm="saveReminderTime"
         @cancel="timePickerVisible = false"
       />
@@ -433,6 +436,12 @@ async function confirmImport() {
   color: #969799;
   font-size: 11px;
   font-weight: 400;
+}
+
+.dialog-field__hint {
+  margin: 8px 16px 0;
+  color: #969799;
+  font-size: 11px;
 }
 
 .habit-manage__action {

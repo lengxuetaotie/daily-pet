@@ -40,13 +40,15 @@ describe('buildDailyReminderPlan', () => {
     expect(buildDailyReminderPlan('25:00')).toBeNull()
   })
 
-  it('文案保持中性，不制造负罪感', () => {
+  it('文案轻搞怪，但不催命、不制造负罪感', () => {
     const plan = buildDailyReminderPlan('21:00')
     if (!plan) throw new Error('plan should exist')
 
-    expect(plan.title).toContain('慢慢来')
-    expect(plan.body).toContain('方便时')
-    expect(`${plan.title}${plan.body}`).not.toMatch(/必须|失败|懒|欠|惩罚|又忘|坚持不住/)
+    expect(plan.title).toBe('喂——在吗')
+    expect(plan.body).toBe('你再不来，我要开始啃桌角了。')
+    expect(`${plan.title}${plan.body}`).not.toMatch(
+      /必须|失败|懒|欠|惩罚|又忘|坚持不住|没救了|丢人|废物/,
+    )
   })
 })
 

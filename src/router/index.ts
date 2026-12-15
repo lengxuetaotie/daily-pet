@@ -1,8 +1,9 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 
+import { APP_TITLE } from '@/constants/app'
 import { ROUTE_PATHS } from '@/constants/tabs'
 
-const APP_TITLE = '宠物打卡'
+const APP_DOCUMENT_TITLE = APP_TITLE
 
 const router = createRouter({
   // Capacitor 以本地文件方式加载页面，hash 模式无需原生层额外配置
@@ -58,7 +59,7 @@ const router = createRouter({
 
 router.afterEach((to) => {
   const title = typeof to.meta.title === 'string' ? to.meta.title : undefined
-  document.title = title ? `${title} · ${APP_TITLE}` : APP_TITLE
+  document.title = title ? `${title} · ${APP_DOCUMENT_TITLE}` : APP_DOCUMENT_TITLE
 })
 
 export default router

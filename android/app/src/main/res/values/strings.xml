@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">宠物打卡</string>
-    <string name="title_activity_main">宠物打卡</string>
+    <string name="app_name">日日喂</string>
+    <string name="title_activity_main">日日喂</string>
     <string name="package_name">com.lengxuetaotie.petcheckin</string>
     <string name="custom_url_scheme">com.lengxuetaotie.petcheckin</string>
 </resources>

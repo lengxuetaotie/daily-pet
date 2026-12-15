@@ -60,6 +60,7 @@ import type {
 import { createId, getReminderCapability, now, syncDailyReminder, todayKey } from '@/platform'
 import type { ReminderCapability, ReminderSyncResult, ReminderSyncStatus } from '@/platform'
 
+import { DEFAULT_PET_NAME } from '@/constants/app'
 import {
   DECORATION_IDS,
   FEAST_GRANTS,
@@ -184,7 +185,7 @@ export const useAppStore = defineStore('app', () => {
   async function createInitialPet(currentSettings: Settings): Promise<PetState> {
     const created: PetState = {
       id: createId(),
-      name: currentSettings.petName || '团子',
+      name: currentSettings.petName || DEFAULT_PET_NAME,
       createdAt: nextCreatedAt(),
     }
     await appRepo.savePet(created)

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 
 import { HABIT_TEMPLATES, type HabitTemplate } from '@/config/onboarding'
 import { APP_VERSION } from '@/constants/app'
+import { ONBOARDING_COPY } from '@/constants/copy'
 import { ROUTE_PATHS } from '@/constants/tabs'
 import { useAppStore } from '@/stores/useAppStore'
 import HabitEditorPopup, { type HabitDraft } from '@/ui/components/HabitEditorPopup.vue'
@@ -14,7 +15,7 @@ const app = useAppStore()
 const router = useRouter()
 const { show } = useFeedback()
 
-const STEP_LABELS = ['欢迎', '宠物', '习惯', '提醒', '完成'] as const
+const STEP_LABELS = ONBOARDING_COPY.stepLabels
 
 const stepIndex = ref(0)
 const isDone = computed(() => stepIndex.value === STEP_LABELS.length - 1)
@@ -33,11 +34,10 @@ const canContinueHabit = computed(() => activeHabits.value.length > 0)
 const reminderTimeText = computed(() => app.settings.reminderTime)
 const isWebPreview = computed(() => app.reminderCapability === 'web')
 const reminderSummary = computed(() => {
-  if (!app.settings.reminderEnabled) return '未开启，可随时开启'
-  if (isWebPreview.value) return '已保存，安装 Android 版后生效'
-  if (app.reminderStatus === 'denied') return '系统权限被拒绝，可到设置里开启'
-  if (app.reminderStatus === 'scheduled') return '已开启'
-  return '已开启'
+  if (!app.settings.reminderEnabled) return ONBOARDING_COPY.reminder.summaryOff
+  if (isWebPreview.value) return ONBOARDING_COPY.reminder.summaryWeb
+  if (app.reminderStatus === 'denied') return ONBOARDING_COPY.reminder.summaryDenied
+  return ONBOARDING_COPY.reminder.summaryOn
 })
 
 onMounted(() => {
@@ -49,18 +49,18 @@ async function goNext() {
   if (stepIndex.value === 1) {
     const trimmed = petName.value.trim()
     if (!trimmed) {
-      show('先给团子起个名字', 'error')
+      show(ONBOARDING_COPY.pet.nameRequired, 'error')
       return
     }
     const ok = await app.updatePetName(trimmed)
     if (!ok) {
-      show('名字不能为空', 'error')
+      show(ONBOARDING_COPY.pet.nameInvalid, 'error')
       return
     }
   }
 
   if (stepIndex.value === 2 && !canContinueHabit.value) {
-    show('先选一个模板，或自己填一个习惯', 'error')
+    show(ONBOARDING_COPY.habit.needHabit, 'error')
     return
   }
 
@@ -85,13 +85,23 @@ async function saveHabit(draft: HabitDraft): Promise<boolean> {
   if (onboardingHabitId.value) {
     const updated = await app.updateHabit(onboardingHabitId.value, draft)
     if (updated.ok) return true
-    show(updated.reason === 'invalid_target' ? '目标次数不在允许范围内' : '保存失败，请重试', 'error')
+    show(
+      updated.reason === 'invalid_target'
+        ? ONBOARDING_COPY.habit.invalidTarget
+        : ONBOARDING_COPY.habit.saveFailed,
+      'error',
+    )
     return false
   }
 
   const added = await app.addHabit(draft)
   if (!added.ok) {
-    show(added.reason === 'limit_reached' ? '已有 3 个习惯，可先归档再添加' : '保存失败，请重试', 'error')
+    show(
+      added.reason === 'limit_reached'
+        ? ONBOARDING_COPY.habit.limitReached
+        : ONBOARDING_COPY.habit.saveFailed,
+      'error',
+    )
     return false
   }
   onboardingHabitId.value = added.habit.id
@@ -101,14 +111,14 @@ async function saveHabit(draft: HabitDraft): Promise<boolean> {
 async function chooseTemplate(template: HabitTemplate) {
   selectedTemplateId.value = template.id
   if (await saveHabit(toHabitInput(template))) {
-    show(`已添加「${template.name}」`)
+    show(ONBOARDING_COPY.habit.added(template.name))
   }
 }
 
 async function handleHabitSubmit(draft: HabitDraft) {
   habitEditorVisible.value = false
   selectedTemplateId.value = null
-  if (await saveHabit(draft)) show('已添加自定义习惯')
+  if (await saveHabit(draft)) show(ONBOARDING_COPY.habit.addedCustom)
 }
 
 async function enableReminderAndNext() {
@@ -118,7 +128,7 @@ async function enableReminderAndNext() {
     reminderTime: `${hour}:${minute}`,
   })
   if (!ok) {
-    show('提醒时间不合法', 'error')
+    show(ONBOARDING_COPY.reminder.invalid, 'error')
     return
   }
   stepIndex.value += 1
@@ -159,15 +169,18 @@ async function skipOnboarding() {
     <header class="onboarding__top">
       <button v-if="stepIndex > 0 && !isDone" class="onboarding__link" type="button" @click="goBack">
         <van-icon name="arrow-left" size="12" />
-        上一步
+        {{ ONBOARDING_COPY.top.back }}
       </button>
       <span v-else />
       <button v-if="!isDone" class="onboarding__link onboarding__link--muted" type="button" @click="skipOnboarding">
-        跳过引导
+        {{ ONBOARDING_COPY.top.skip }}
       </button>
     </header>
 
-    <div class="onboarding__progress" :aria-label="`第 ${stepIndex + 1} 步，共 ${STEP_LABELS.length} 步`">
+    <div
+      class="onboarding__progress"
+      :aria-label="ONBOARDING_COPY.progressLabel(stepIndex + 1, STEP_LABELS.length)"
+    >
       <span
         v-for="(label, index) in STEP_LABELS"
         :key="label"
@@ -178,32 +191,30 @@ async function skipOnboarding() {
 
     <main class="onboarding__body">
       <template v-if="stepIndex === 0">
-        <p class="onboarding__eyebrow">每天一点点</p>
-        <h1 class="onboarding__title">欢迎来到宠物打卡</h1>
-        <p class="onboarding__text">完成今天的习惯，攒下积分与亲密度，团子会慢慢长大。</p>
+        <p class="onboarding__eyebrow">{{ ONBOARDING_COPY.welcome.eyebrow }}</p>
+        <h1 class="onboarding__title">{{ ONBOARDING_COPY.welcome.title }}</h1>
+        <p class="onboarding__text">{{ ONBOARDING_COPY.welcome.text }}</p>
         <div class="onboarding__hero">
           <PetAvatar mood="happy" :stage-index="0" size="lg" />
-          <span class="onboarding__hero-name">团子</span>
+          <span class="onboarding__hero-name">{{ ONBOARDING_COPY.welcome.heroName }}</span>
         </div>
         <ul class="onboarding__list">
-          <li>不追求一次做完，先从一个习惯开始。</li>
-          <li>打卡每天结算一次，20 秒就能完成。</li>
-          <li>数据只存在本机，可随时导出备份。</li>
+          <li v-for="line in ONBOARDING_COPY.welcome.bullets" :key="line">{{ line }}</li>
         </ul>
       </template>
 
       <template v-else-if="stepIndex === 1">
-        <p class="onboarding__eyebrow">第 2 步</p>
-        <h1 class="onboarding__title">给团子起个名字</h1>
-        <p class="onboarding__text">它会一直记得你叫它的名字，之后也能在「我的」里修改。</p>
+        <p class="onboarding__eyebrow">{{ ONBOARDING_COPY.pet.eyebrow }}</p>
+        <h1 class="onboarding__title">{{ ONBOARDING_COPY.pet.title }}</h1>
+        <p class="onboarding__text">{{ ONBOARDING_COPY.pet.text }}</p>
         <div class="onboarding__hero">
           <PetAvatar mood="happy" :stage-index="0" size="md" />
         </div>
         <div class="onboarding__card">
           <van-field
             v-model="petName"
-            label="名字"
-            placeholder="例如：团子、豆包"
+            :label="ONBOARDING_COPY.pet.fieldLabel"
+            :placeholder="ONBOARDING_COPY.pet.placeholder"
             maxlength="8"
             show-word-limit
             clearable
@@ -212,9 +223,9 @@ async function skipOnboarding() {
       </template>
 
       <template v-else-if="stepIndex === 2">
-        <p class="onboarding__eyebrow">第 3 步</p>
-        <h1 class="onboarding__title">创建第一个习惯</h1>
-        <p class="onboarding__text">选一个常见模板，或者自己填一个。计数型与周目标也算同一个习惯，不会额外发分。</p>
+        <p class="onboarding__eyebrow">{{ ONBOARDING_COPY.habit.eyebrow }}</p>
+        <h1 class="onboarding__title">{{ ONBOARDING_COPY.habit.title }}</h1>
+        <p class="onboarding__text">{{ ONBOARDING_COPY.habit.text }}</p>
 
         <div class="onboarding__templates">
           <button
@@ -245,74 +256,83 @@ async function skipOnboarding() {
         </div>
 
         <van-button class="onboarding__custom" size="small" plain round icon="edit" @click="habitEditorVisible = true">
-          自己填一个
+          {{ ONBOARDING_COPY.habit.custom }}
         </van-button>
 
         <div v-if="activeHabits.length > 0" class="onboarding__card">
-          <p class="onboarding__card-title">已创建的习惯</p>
+          <p class="onboarding__card-title">{{ ONBOARDING_COPY.habit.existing }}</p>
           <div v-for="habit in activeHabits" :key="habit.id" class="onboarding__habit">
             <van-icon :name="habit.icon" :color="habit.color" />
             <span>{{ habit.name }}</span>
           </div>
         </div>
-        <p v-else class="onboarding__hint">先选一个模板，或点「自己填一个」。</p>
+        <p v-else class="onboarding__hint">{{ ONBOARDING_COPY.habit.emptyHint }}</p>
       </template>
 
       <template v-else-if="stepIndex === 3">
-        <p class="onboarding__eyebrow">第 4 步</p>
-        <h1 class="onboarding__title">设一个提醒时间</h1>
-        <p class="onboarding__text">每天一次温和提示，不催不逼。之后可以在「我的」里随时修改或关闭。</p>
+        <p class="onboarding__eyebrow">{{ ONBOARDING_COPY.reminder.eyebrow }}</p>
+        <h1 class="onboarding__title">{{ ONBOARDING_COPY.reminder.title }}</h1>
+        <p class="onboarding__text">{{ ONBOARDING_COPY.reminder.text }}</p>
 
         <div class="onboarding__card onboarding__card--picker">
-          <van-time-picker v-model="timeDraft" title="提醒时间" />
+          <van-time-picker v-model="timeDraft" :title="ONBOARDING_COPY.reminder.title" />
         </div>
 
         <p class="onboarding__hint">
-          <template v-if="isWebPreview">当前是网页预览，只会保存时间配置；安装 Android 版后会按时弹出系统通知。</template>
-          <template v-else>开启后会请求一次通知权限，拒绝也不影响打卡。</template>
+          <template v-if="isWebPreview">{{ ONBOARDING_COPY.reminder.webHint }}</template>
+          <template v-else>{{ ONBOARDING_COPY.reminder.nativeHint }}</template>
         </p>
       </template>
 
       <template v-else>
-        <p class="onboarding__eyebrow">准备就绪</p>
-        <h1 class="onboarding__title">开始吧</h1>
+        <p class="onboarding__eyebrow">{{ ONBOARDING_COPY.done.eyebrow }}</p>
+        <h1 class="onboarding__title">{{ ONBOARDING_COPY.done.title }}</h1>
         <div class="onboarding__hero">
           <PetAvatar mood="happy" :stage-index="0" size="md" />
         </div>
         <div class="onboarding__card onboarding__card--gift">
           <p class="onboarding__gift-title">
             <van-icon name="gift-o" />
-            已赠送 2 份基础干粮
+            {{ ONBOARDING_COPY.done.giftTitle }}
           </p>
-          <p class="onboarding__gift-text">它们已经在你的存粮里，不用先花积分。</p>
+          <p class="onboarding__gift-text">{{ ONBOARDING_COPY.done.giftText }}</p>
         </div>
         <ul class="onboarding__list">
-          <li><strong>怎么喂养：</strong>今日页下方的「喂养」卡片，有存粮时点一下就能喂团子，亲密度 +10。</li>
-          <li><strong>去哪里看商城：</strong>养成页 →「商城」，也能从今日页的「进入商城」直达；可一键补货、兑换食物和装饰。</li>
+          <li v-for="guide in ONBOARDING_COPY.done.guides" :key="guide.label">
+            <strong>{{ guide.label }}</strong>{{ guide.text }}
+          </li>
         </ul>
         <p class="onboarding__hint">
-          提醒：每天 {{ reminderTimeText }} · {{ reminderSummary }} · 版本 {{ APP_VERSION }}
+          {{ ONBOARDING_COPY.done.reminder(reminderTimeText, reminderSummary, APP_VERSION) }}
         </p>
       </template>
     </main>
 
     <footer class="onboarding__footer">
       <template v-if="stepIndex === 0">
-        <van-button block round type="primary" @click="stepIndex = 1">开始设置</van-button>
+        <van-button block round type="primary" @click="stepIndex = 1">
+          {{ ONBOARDING_COPY.welcome.cta }}
+        </van-button>
       </template>
       <template v-else-if="stepIndex === 1 || stepIndex === 2">
-        <van-button block round type="primary" @click="goNext">下一步</van-button>
+        <van-button block round type="primary" @click="goNext">
+          {{ stepIndex === 1 ? ONBOARDING_COPY.pet.cta : ONBOARDING_COPY.habit.cta }}
+        </van-button>
       </template>
       <template v-else-if="stepIndex === 3">
-        <van-button block round plain @click="skipReminderStep">暂时跳过</van-button>
-        <van-button block round type="primary" @click="enableReminderAndNext">开启提醒</van-button>
+        <van-button block round plain @click="skipReminderStep">
+          {{ ONBOARDING_COPY.reminder.skip }}
+        </van-button>
+        <van-button block round type="primary" @click="enableReminderAndNext">
+          {{ ONBOARDING_COPY.reminder.enable }}
+        </van-button>
       </template>
       <template v-else>
         <van-button block round type="primary" :loading="submitting" @click="finishOnboarding(ROUTE_PATHS.home)">
-          去今日页开始打卡
+          {{ ONBOARDING_COPY.done.ctaHome }}
         </van-button>
         <van-button block round plain :loading="submitting" @click="finishOnboarding(ROUTE_PATHS.shop)">
-          先去商城看看
+          {{ ONBOARDING_COPY.done.ctaShop }}
         </van-button>
       </template>
     </footer>

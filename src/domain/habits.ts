@@ -54,15 +54,6 @@ export function resolveHabitTarget(habit: Pick<Habit, 'type' | 'target'>): numbe
   return normalizeHabitTarget(resolveHabitType(habit), habit.target)
 }
 
-/** 「每天 8 次」「每周 3 次」「每日一次」，用于设置页与详情说明 */
-export function describeHabitGoal(habit: Pick<Habit, 'type' | 'target'>): string {
-  const type = resolveHabitType(habit)
-  const target = resolveHabitTarget(habit)
-  if (type === 'count') return `每日目标 ${target} 次`
-  if (type === 'weekly') return `每周目标 ${target} 次`
-  return '每日一次'
-}
-
 /** 启用中的习惯，按 order 排序 */
 export function listActiveHabits(habits: readonly Habit[]): Habit[] {
   return habits.filter((habit) => habit.archivedAt === null).sort((a, b) => a.order - b.order)

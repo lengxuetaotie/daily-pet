@@ -4,9 +4,20 @@ import { useRouter } from 'vue-router'
 
 import type { Habit } from '@/domain/types'
 import { defaultHabitProgress } from '@/domain/habitProgress'
-import { monthKeyOf } from '@/domain/calendar'
+import { diffDays, monthKeyOf } from '@/domain/calendar'
 import { FOODS } from '@/config/commerce'
 import { MAKEUP_CONFIG } from '@/config/makeup'
+import {
+  CHECKIN_ERROR_COPY,
+  CHECKIN_ERROR_UNKNOWN,
+  EMOTION_COPY,
+  FEEDBACK_COPY,
+  HABIT_ERROR_COPY,
+  HABIT_FEEDBACK_COPY,
+  HOME_COPY,
+  MAKEUP_SUCCESS_COPY,
+  makeupErrorCopy,
+} from '@/constants/copy'
 import { useAppStore } from '@/stores/useAppStore'
 import HabitEditorPopup, { type HabitDraft } from '@/ui/components/HabitEditorPopup.vue'
 import HabitListItem from '@/ui/components/HabitListItem.vue'
@@ -40,9 +51,12 @@ const restedCount = computed(
       .length,
 )
 const progressLabel = computed(() =>
-  requiredCount.value === 0 ? '今日无需打卡' : `${completedCount.value} / ${requiredCount.value}`,
+  requiredCount.value === 0
+    ? HOME_COPY.noTodo
+    : `${completedCount.value} / ${requiredCount.value}`,
 )
 const petName = computed(() => app.pet?.name ?? app.settings.petName)
+const subtitle = computed(() => HOME_COPY.subtitle(petName.value))
 
 function progressFor(habit: Habit) {
   return projection.value.habitProgressById[habit.id] ?? defaultHabitProgress(habit)
@@ -52,19 +66,10 @@ const stageText = computed(() => {
   return `${STAGE_LABELS[projection.value.stageIndex]} · 阶段 ${projection.value.stageIndex + 1}`
 })
 
-const CHECKIN_ERRORS: Record<string, string> = {
-  not_today: '日期已变化，请重试',
-  habit_not_found: '习惯不存在',
-  habit_archived: '该习惯已归档',
-  already_checked: '今天已经打过卡了',
-  no_active_habits: '先创建一个习惯再打卡',
-  weekly_goal_met: '本周目标已完成，本周不用再打卡',
-}
-
 const FEED_ERRORS: Record<string, string> = {
-  daily_limit_reached: '今天已经喂满 3 次啦',
-  out_of_stock: '这份食物没有库存了',
-  unknown_food: '食物不存在，去商城看看',
+  daily_limit_reached: FEEDBACK_COPY.feedLimitReached,
+  out_of_stock: FEEDBACK_COPY.feedNoStock,
+  unknown_food: FEEDBACK_COPY.feedUnknownFood,
 }
 
 const feeding = computed(() => app.feeding)
@@ -76,8 +81,10 @@ const stockChips = computed(() =>
 )
 const feedTimes = computed(() => Math.min(feeding.value.remaining, feeding.value.inventoryTotal))
 const feedButtonLabel = computed(() => {
-  if (feedTimes.value > 1) return `原地喂满 ${feedTimes.value} 次`
-  return feeding.value.nextFood ? `喂一份${feeding.value.nextFood.name}` : '喂一份'
+  if (feedTimes.value > 1) return FEEDBACK_COPY.feedButtonFull(feedTimes.value)
+  return feeding.value.nextFood
+    ? FEEDBACK_COPY.feedButtonOne(feeding.value.nextFood.name)
+    : FEEDBACK_COPY.feedButtonGeneric
 })
 const restockDismissedToday = computed(
   () => app.settings.restockPromptDismissedDate === app.today,
@@ -91,27 +98,17 @@ const missedDates = computed(() =>
   ),
 )
 
-const MAKEUP_ERRORS: Record<string, string> = {
-  not_past: '只能补签过去的日期',
-  too_old: `最多补签 ${MAKEUP_CONFIG.maxBackfillDays} 天内的日期`,
-  already_checked: '这一天已有记录',
-  monthly_limit_reached: `该月最多补签 ${MAKEUP_CONFIG.monthlyLimit} 天`,
-  no_cards: '补签卡不足，可用积分补签',
-  insufficient_points: '积分不够，先去打卡',
-  no_habit: '先创建一个习惯再补签',
-}
-
 async function handleMakeup(date: string, payment: 'card' | 'points') {
   const result = await app.makeup(date, payment)
   if (!result.ok) {
-    show(MAKEUP_ERRORS[result.reason] ?? '补签失败，请重试', 'error')
+    show(makeupErrorCopy(result.reason, MAKEUP_CONFIG), 'error')
     return
   }
   makeupVisible.value = false
   show(
     payment === 'card'
-      ? `已用补签卡补回 ${date}，累计天数 +1`
-      : `已花 ${result.settlement.cost} 积分补回 ${date}`,
+      ? MAKEUP_SUCCESS_COPY.card(result.settlement.date)
+      : MAKEUP_SUCCESS_COPY.points(result.settlement.date, result.settlement.cost),
   )
 }
 
@@ -121,7 +118,7 @@ function goShop() {
 
 async function dismissRestock() {
   await app.dismissRestockPrompt()
-  show('今天不再提示补货', 'info')
+  show(FEEDBACK_COPY.restockDismissToast, 'info')
 }
 
 async function handleFeed() {
@@ -141,7 +138,7 @@ async function handleFeed() {
     foodName = result.foodName
   }
 
-  if (fed > 0) show(`喂养 ${fed} 次 · ${foodName} · 亲密度 +${gained}`)
+  if (fed > 0) show(FEEDBACK_COPY.feed(fed, foodName, gained))
 }
 
 function openCreate() {
@@ -157,24 +154,28 @@ async function handleSubmit(draft: HabitDraft) {
   if (!result.ok) {
     show(
       result.reason === 'invalid_name'
-        ? '习惯名称需为 1-12 个字'
+        ? HABIT_ERROR_COPY.invalid_name
         : result.reason === 'invalid_target'
-          ? '目标次数不在允许范围内'
-          : '最多只能创建 3 个习惯',
+          ? HABIT_ERROR_COPY.invalid_target
+          : HABIT_ERROR_COPY.limit_reached,
       'error',
     )
     return
   }
 
   editorVisible.value = false
-  show(editingHabit.value ? '已更新习惯' : '已添加习惯，去打卡吧')
+  show(editingHabit.value ? HABIT_FEEDBACK_COPY.updated : HABIT_FEEDBACK_COPY.added)
   editingHabit.value = null
 }
 
 async function handleCheck(habitId: string) {
+  const lastCheckin = projection.value.lastCheckinDate
+  const gapBefore = lastCheckin ? diffDays(lastCheckin, app.today) : null
+  const stageBefore = projection.value.reachedStageCount
+
   const result = await app.checkin(habitId)
   if (!result.ok) {
-    show(CHECKIN_ERRORS[result.reason] ?? '打卡失败，请重试', 'error')
+    show(CHECKIN_ERROR_COPY[result.reason] ?? CHECKIN_ERROR_UNKNOWN, 'error')
     return
   }
 
@@ -183,23 +184,31 @@ async function handleCheck(habitId: string) {
 
   // 计数型未达标：只推进次数，不发分
   if (!habitProgress.completedToday) {
-    show(`已记 ${habitProgress.current} / ${habitProgress.target} 次，继续就好`, 'info')
+    show(FEEDBACK_COPY.countProgress(habitProgress.current, habitProgress.target), 'info')
     return
   }
 
-  const goalNote =
-    habitProgress.type === 'count'
-      ? `今天 ${habitProgress.current} / ${habitProgress.target} 次 · `
-      : habitProgress.type === 'weekly'
-        ? `本周 ${habitProgress.weekCurrent} / ${habitProgress.weekTarget} 次 · `
-        : ''
+  const pointsNote =
+    delta > 0
+      ? ` +${delta} 分，今日共 ${breakdown.total} 分。`
+      : ` 今日 ${breakdown.total} 分已结算。`
+
+  // 情绪节点优先：进阶 / 回归切到温柔档，其余保持轻搞怪
+  if (projection.value.reachedStageCount > stageBefore) {
+    show(`${EMOTION_COPY.evolution}${pointsNote}`)
+    return
+  }
+  if (gapBefore !== null && gapBefore >= 2) {
+    show(`${EMOTION_COPY.comeback}${pointsNote}`)
+    return
+  }
 
   if (delta > 0 && completedHabits >= activeCount) {
-    show(`${goalNote}+${delta} 分 · 今日全勤，共 ${breakdown.total} 分`)
+    show(FEEDBACK_COPY.checkinAll(delta, breakdown.total))
   } else if (delta > 0) {
-    show(`${goalNote}+${delta} 分 · 今日已得 ${breakdown.total} 分`)
+    show(FEEDBACK_COPY.checkinPoints(delta, breakdown.total))
   } else {
-    show(`${goalNote}今日积分已结算 ${breakdown.total} 分`)
+    show(FEEDBACK_COPY.checkinSettled(breakdown.total))
   }
 }
 </script>
@@ -208,8 +217,8 @@ async function handleCheck(habitId: string) {
   <section class="page">
     <header class="page__header">
       <p class="page__eyebrow">{{ label }}</p>
-      <h1 class="page__title">今日</h1>
-      <p class="page__subtitle">完成今天的习惯，团子会更有精神。</p>
+      <h1 class="page__title">{{ HOME_COPY.title }}</h1>
+      <p class="page__subtitle">{{ subtitle }}</p>
     </header>
 
     <button class="hero-card" type="button" @click="router.push(ROUTE_PATHS.pet)">
@@ -223,7 +232,7 @@ async function handleCheck(habitId: string) {
         <span class="hero-card__name">{{ petName }}</span>
         <span class="hero-card__meta">{{ MOOD_LABELS[projection.mood] }} · {{ stageText }}</span>
         <span class="hero-card__points">
-          可用积分 {{ projection.balance }} · 亲密度 {{ projection.intimacy }}
+          {{ HOME_COPY.pointsChip(projection.balance, projection.intimacy) }}
         </span>
       </span>
       <van-icon name="arrow" class="hero-card__arrow" />
@@ -231,26 +240,23 @@ async function handleCheck(habitId: string) {
 
     <SectionCard
       v-if="missedDates.length > 0"
-      title="漏卡补救"
-      :subtitle="`最近有 ${missedDates.length} 天没有打卡记录`"
+      :title="HOME_COPY.makeupSectionTitle"
+      :subtitle="HOME_COPY.makeupSectionHint(missedDates.length)"
     >
       <div class="makeup-banner">
         <div class="makeup-banner__main">
-          <span class="makeup-banner__text">
-            补签只增加累计天数，不计入连续，也不改变亲密度。
-          </span>
+          <span class="makeup-banner__text">{{ HOME_COPY.makeupBanner }}</span>
           <span class="makeup-banner__meta">
-            补签卡 {{ projection.makeupCards }} 张 · 本月还可补
-            {{ app.makeupLeftThisMonth }} 天
+            {{ HOME_COPY.makeupMeta(projection.makeupCards, app.makeupLeftThisMonth) }}
           </span>
         </div>
         <van-button size="small" type="warning" round @click="makeupVisible = true">
-          去补签
+          {{ HOME_COPY.makeupAction }}
         </van-button>
       </div>
     </SectionCard>
 
-    <SectionCard title="今日打卡" subtitle="每天结算一次，单日上限 35 分">
+    <SectionCard :title="HOME_COPY.checkinSectionTitle" :subtitle="HOME_COPY.checkinSectionHint">
       <template #extra>
         <span class="progress-chip">{{ progressLabel }}</span>
       </template>
@@ -266,7 +272,7 @@ async function handleCheck(habitId: string) {
         />
 
         <p v-if="restedCount > 0" class="habit-rested-hint">
-          有 {{ restedCount }} 个周目标习惯本周已达标，本周内不再计入待办。
+          {{ HOME_COPY.restedHint(restedCount) }}
         </p>
 
         <div class="habit-actions">
@@ -278,19 +284,21 @@ async function handleCheck(habitId: string) {
             icon="plus"
             @click="openCreate"
           >
-            添加习惯
+            {{ HOME_COPY.createHabit }}
           </van-button>
-          <span v-else class="habit-actions__hint">已达 3 个习惯上限，可在「我的」中归档</span>
+          <span v-else class="habit-actions__hint">{{ HABIT_ERROR_COPY.max_active_hint }}</span>
         </div>
       </template>
 
       <div v-else class="habit-empty">
-        <van-empty description="还没有习惯，先创建 1 个开始打卡" image-size="70" />
-        <van-button type="primary" round icon="plus" @click="openCreate">创建第一个习惯</van-button>
+        <van-empty :description="HOME_COPY.emptyHabits" image-size="70" />
+        <van-button type="primary" round icon="plus" @click="openCreate">
+          {{ HOME_COPY.createFirstHabit }}
+        </van-button>
       </div>
     </SectionCard>
 
-    <SectionCard title="今日得分明细" subtitle="每一分的来源都可以解释">
+    <SectionCard :title="HOME_COPY.scoreSectionTitle" :subtitle="HOME_COPY.scoreSectionHint">
       <ScoreBreakdownList
         :breakdown="projection.todayBreakdown"
         :earned-today="projection.todayPoints"
@@ -298,8 +306,8 @@ async function handleCheck(habitId: string) {
     </SectionCard>
 
     <SectionCard
-      title="喂养"
-      :subtitle="`每日 ${feeding.dailyLimit} 次，今天已喂 ${feeding.fedCountToday} 次`"
+      :title="FEEDBACK_COPY.feedSectionTitle"
+      :subtitle="FEEDBACK_COPY.feedSectionSubtitle(feeding.dailyLimit, feeding.fedCountToday)"
     >
       <template #extra>
         <span class="progress-chip">{{ feeding.inventoryTotal }} 份存粮</span>
@@ -312,30 +320,34 @@ async function handleCheck(habitId: string) {
         </span>
       </div>
 
-      <p v-if="feeding.remaining === 0" class="feed-hint">今天已经喂饱啦，明天再来。</p>
+      <p v-if="feeding.remaining === 0" class="feed-hint">{{ FEEDBACK_COPY.feedFull }}</p>
 
       <template v-else-if="feeding.inventoryTotal > 0">
         <van-button type="primary" round block @click="handleFeed">
           {{ feedButtonLabel }}
         </van-button>
-        <p class="feed-hint">库存有粮时直接在今日页喂完，不用进商城。</p>
+        <p class="feed-hint">{{ FEEDBACK_COPY.feedingHint }}</p>
       </template>
 
       <div v-else-if="app.shouldPromptRestock" class="feed-prompt">
-        <p class="feed-prompt__text">库存吃完了，顺手补个货？</p>
+        <p class="feed-prompt__text">{{ FEEDBACK_COPY.restockTitle }}</p>
         <div class="feed-prompt__actions">
-          <van-button size="small" plain round @click="dismissRestock">今天不用</van-button>
-          <van-button size="small" type="primary" round @click="goShop">去补货</van-button>
+          <van-button size="small" plain round @click="dismissRestock">
+            {{ FEEDBACK_COPY.restockLater }}
+          </van-button>
+          <van-button size="small" type="primary" round @click="goShop">
+            {{ FEEDBACK_COPY.restockGo }}
+          </van-button>
         </div>
       </div>
 
       <p v-else-if="restockDismissedToday" class="feed-hint">
-        今天就先不补货了，明天再提醒你。
+        {{ FEEDBACK_COPY.restockDismissed }}
       </p>
-      <p v-else class="feed-hint">库存为 0，去商城补货后就能继续喂。</p>
+      <p v-else class="feed-hint">{{ FEEDBACK_COPY.stockEmpty }}</p>
 
       <button type="button" class="feed-link" @click="goShop">
-        进入商城 <van-icon name="arrow" />
+        {{ HOME_COPY.feedLink }} <van-icon name="arrow" />
       </button>
     </SectionCard>
 

@@ -3,8 +3,10 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { DECORATIONS } from '@/config/commerce'
-import { MOOD_HINTS, MOOD_LABELS, STAGE_LABELS } from '@/constants/score'
+import { resolveMoodCopy, PET_COPY } from '@/constants/copy'
+import { MOOD_LABELS, STAGE_LABELS } from '@/constants/score'
 import { ROUTE_PATHS } from '@/constants/tabs'
+import { diffDays } from '@/domain/calendar'
 import { useAppStore } from '@/stores/useAppStore'
 import PetAvatar from '@/ui/components/PetAvatar.vue'
 import SectionCard from '@/ui/components/SectionCard.vue'
@@ -26,16 +28,26 @@ const feastStock = computed(() => projection.value.inventoryQuantities.feast ?? 
 
 const stageText = computed(() => {
   if (projection.value.reachedStageCount === 0) {
-    return `阶段 1 · ${STAGE_LABELS[0]}（未解锁）`
+    return PET_COPY.stageLocked(STAGE_LABELS[0])
   }
-  return `阶段 ${projection.value.stageIndex + 1} · ${STAGE_LABELS[projection.value.stageIndex]}`
+  const label = STAGE_LABELS[projection.value.stageIndex] ?? STAGE_LABELS[0]
+  return PET_COPY.stage(projection.value.stageIndex, label)
 })
 
 const lastCheckinText = computed(() =>
   projection.value.lastCheckinDate
-    ? `最后打卡：${projection.value.lastCheckinDate}`
-    : '还没有打卡记录',
+    ? PET_COPY.lastCheckin(projection.value.lastCheckinDate)
+    : PET_COPY.noCheckin,
 )
+
+/** 心情文案按「距上次打卡的天数」选：一两天撒娇，断签与久别切温柔档 */
+const moodHint = computed(() => {
+  const last = projection.value.lastCheckinDate
+  return resolveMoodCopy({
+    mood: projection.value.mood,
+    gap: last ? diffDays(last, app.today) : null,
+  })
+})
 
 function goShop() {
   void router.push(ROUTE_PATHS.shop)
@@ -49,7 +61,7 @@ function goCodex() {
 <template>
   <section class="page">
     <header class="page__header">
-      <p class="page__eyebrow">养成</p>
+      <p class="page__eyebrow">{{ PET_COPY.eyebrow }}</p>
       <h1 class="page__title">{{ petName }}</h1>
       <p class="page__subtitle">{{ stageText }} · {{ lastCheckinText }}</p>
     </header>
@@ -64,21 +76,30 @@ function goCodex() {
         />
         <div class="pet-hero__status">
           <span class="pet-hero__mood">{{ MOOD_LABELS[projection.mood] }}</span>
-          <p class="pet-hero__hint">{{ MOOD_HINTS[projection.mood] }}</p>
+          <p class="pet-hero__hint">{{ moodHint }}</p>
           <p v-if="equippedDecoration" class="pet-hero__deco">
-            已佩戴 {{ equippedDecoration.name }} · 纯外观
+            {{ PET_COPY.equipped(equippedDecoration.name) }}
           </p>
         </div>
       </div>
     </SectionCard>
 
     <div class="stat-row">
-      <StatTile label="累计打卡" :value="projection.totalCheckinDays" unit="天" tone="primary" />
-      <StatTile label="当前连续" :value="projection.currentStreak" unit="天" />
-      <StatTile label="亲密度" :value="projection.intimacy" tone="warm" />
+      <StatTile
+        :label="PET_COPY.statTotalDays"
+        :value="projection.totalCheckinDays"
+        :unit="PET_COPY.dayUnit"
+        tone="primary"
+      />
+      <StatTile
+        :label="PET_COPY.statStreak"
+        :value="projection.currentStreak"
+        :unit="PET_COPY.dayUnit"
+      />
+      <StatTile :label="PET_COPY.statIntimacy" :value="projection.intimacy" tone="warm" />
     </div>
 
-    <SectionCard title="成长进度" subtitle="天数与亲密度双门槛，漏卡不会掉阶">
+    <SectionCard :title="PET_COPY.growthTitle" :subtitle="PET_COPY.growthHint">
       <StageProgress
         :total-days="projection.totalCheckinDays"
         :intimacy="projection.intimacy"
@@ -88,45 +109,50 @@ function goCodex() {
       />
     </SectionCard>
 
-    <SectionCard title="外观状态" subtitle="漏卡只影响外观，不扣亲密度">
+    <SectionCard :title="PET_COPY.appearanceTitle" :subtitle="PET_COPY.appearanceHint">
       <div class="mood-card" :class="`mood-card--${projection.mood}`">
         <span class="mood-card__label">{{ MOOD_LABELS[projection.mood] }}</span>
-        <p class="mood-card__text">{{ MOOD_HINTS[projection.mood] }}</p>
-        <p class="mood-card__note">
-          连续 2 天以上未打卡会逐渐黯淡（4 天以上明显变暗），当天恢复打卡即可回到好心情。
-        </p>
+        <p class="mood-card__text">{{ moodHint }}</p>
+        <p class="mood-card__note">{{ PET_COPY.appearanceNote }}</p>
       </div>
     </SectionCard>
 
-    <SectionCard title="图鉴" subtitle="收集四阶段形态、装饰与特别料理">
+    <SectionCard :title="PET_COPY.codexTitle" :subtitle="PET_COPY.codexHint">
       <div class="shop-entry">
         <div class="shop-entry__main">
-          <span class="shop-entry__title">已解锁形态 {{ projection.reachedStageCount }}/4</span>
+          <span class="shop-entry__title">{{ PET_COPY.codexUnlocked(projection.reachedStageCount) }}</span>
           <span class="shop-entry__meta">
-            装饰 {{ ownedDecorations.length }}/{{ DECORATIONS.length }} · 特别料理库存
-            {{ feastStock }} 份
+            {{ PET_COPY.codexMeta(ownedDecorations.length, DECORATIONS.length, feastStock) }}
           </span>
         </div>
         <van-button size="small" round plain type="primary" @click="goCodex">
-          查看图鉴
+          {{ PET_COPY.codexAction }}
         </van-button>
       </div>
     </SectionCard>
 
-    <SectionCard title="商城" subtitle="食物用积分兑换，装饰用星星兑换">
+    <SectionCard :title="PET_COPY.shopTitle" :subtitle="PET_COPY.shopHint">
       <div class="shop-entry">
         <div class="shop-entry__main">
-          <span class="shop-entry__title">库存 {{ projection.inventoryTotal }} 份</span>
+          <span class="shop-entry__title">{{ PET_COPY.shopStock(projection.inventoryTotal) }}</span>
           <span class="shop-entry__meta">
-            今日已喂 {{ projection.fedCountToday }} / {{ app.feeding.dailyLimit }} 次 · 积分
-            {{ projection.balance }} · 星星 {{ projection.stars }}
+            {{
+              PET_COPY.shopMeta(
+                projection.fedCountToday,
+                app.feeding.dailyLimit,
+                projection.balance,
+                projection.stars,
+              )
+            }}
           </span>
         </div>
-        <van-button type="primary" size="small" round @click="goShop">进入商城</van-button>
+        <van-button type="primary" size="small" round @click="goShop">
+          {{ PET_COPY.shopAction }}
+        </van-button>
       </div>
 
       <div class="deco-block">
-        <p class="deco-block__title">已拥有装饰</p>
+        <p class="deco-block__title">{{ PET_COPY.ownedTitle }}</p>
         <div v-if="ownedDecorations.length > 0" class="deco-list">
           <span
             v-for="decoration in ownedDecorations"
@@ -136,10 +162,12 @@ function goCodex() {
           >
             <van-icon :name="decoration.icon" />
             {{ decoration.name }}
-            <em v-if="decoration.id === projection.equippedDecoration">佩戴中</em>
+            <em v-if="decoration.id === projection.equippedDecoration">
+              {{ PET_COPY.equippedTag }}
+            </em>
           </span>
         </div>
-        <p v-else class="deco-block__empty">还没有装饰，商城里有 3 个基础款，只花星星不影响成长。</p>
+        <p v-else class="deco-block__empty">{{ PET_COPY.ownedEmpty }}</p>
       </div>
     </SectionCard>
   </section>

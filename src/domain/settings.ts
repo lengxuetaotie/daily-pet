@@ -1,3 +1,5 @@
+import { DEFAULT_PET_NAME } from '@/constants/app'
+
 import type { Settings } from './types'
 
 /** 导入导出文件的 schema 版本，单调递增；v2 起习惯带 type / target 与 habitProgress，v3 起带引导完成事件 */
@@ -16,7 +18,7 @@ export function createDefaultSettings(): Settings {
   return {
     reminderEnabled: false,
     reminderTime: DEFAULT_REMINDER_TIME,
-    petName: '团子',
+    petName: DEFAULT_PET_NAME,
     theme: 'system',
     schemaVersion: SCHEMA_VERSION,
   }

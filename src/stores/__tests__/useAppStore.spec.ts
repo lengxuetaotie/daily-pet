@@ -33,7 +33,7 @@ describe('useAppStore', () => {
     const store = freshStore()
     await store.init()
 
-    expect(store.pet?.name).toBe('团子')
+    expect(store.pet?.name).toBe('糯米')
     expect(store.ready).toBe(true)
 
     const added = await store.addHabit({ name: '早睡', icon: 'clock-o', color: '#07c160' })

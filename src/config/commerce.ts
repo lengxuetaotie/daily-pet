@@ -80,7 +80,7 @@ export const DECORATIONS: readonly DecorationDefinition[] = [
     name: '小围巾',
     icon: 'friends-o',
     costStars: 8,
-    description: '给团子围上一条软软的围巾',
+    description: '给糯米围上一条软软的围巾',
   },
   {
     id: 'straw-hat',

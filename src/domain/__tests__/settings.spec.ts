@@ -34,7 +34,7 @@ describe('设置', () => {
     })
 
     expect(settings.reminderTime).toBe('21:00')
-    expect(settings.petName).toBe('团子')
+    expect(settings.petName).toBe('糯米')
     expect(settings.theme).toBe('system')
   })
 

@@ -15,7 +15,7 @@ import { SCHEMA_VERSION } from '@/domain/settings'
 const settings: Settings = {
   reminderEnabled: true,
   reminderTime: '21:30',
-  petName: '团子',
+  petName: '糯米',
   theme: 'system',
   schemaVersion: 1,
 }
@@ -49,7 +49,7 @@ function makeData(
   events: AppEvent[] = [checkin('e1', '2026-12-14'), checkin('e2', '2026-12-15')],
 ): SnapshotData {
   return {
-    pet: { id: 'pet-1', name: '团子', createdAt: '2026-12-01T08:00:00+08:00' },
+    pet: { id: 'pet-1', name: '糯米', createdAt: '2026-12-01T08:00:00+08:00' },
     habits,
     events,
     settings,
@@ -100,7 +100,7 @@ describe('prepareImport', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.plan.preview).toMatchObject({
-      petName: '团子',
+      petName: '糯米',
       habitCount: 1,
       eventCount: 2,
       checkinDays: 2,

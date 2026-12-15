@@ -23,8 +23,8 @@ export default defineConfig({
       injectRegister: 'auto',
       includeAssets: ['icons/favicon.ico', 'icons/apple-touch-icon-180x180.png'],
       manifest: {
-        name: '宠物打卡',
-        short_name: '宠物打卡',
+        name: '日日喂',
+        short_name: '日日喂',
         description: '本地优先的每日打卡养成 App，数据只存在本机',
         lang: 'zh-CN',
         theme_color: '#07c160',

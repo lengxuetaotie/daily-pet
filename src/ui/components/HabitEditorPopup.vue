@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
+import { HABIT_TYPE_COPY } from '@/constants/copy'
 import {
   DEFAULT_HABIT_TARGET,
   HABIT_TARGET_RANGE,
@@ -26,11 +27,7 @@ export interface HabitDraft {
   target: number
 }
 
-const TYPE_OPTIONS: { value: HabitType; label: string; hint: string }[] = [
-  { value: 'daily', label: '每日一次', hint: '打一次卡就算当天完成' },
-  { value: 'count', label: '每日计数', hint: '完成 N 次才算当天完成' },
-  { value: 'weekly', label: '每周目标', hint: '一周完成 N 次，达标后本周不再计入待办' },
-]
+const TYPE_OPTIONS = HABIT_TYPE_COPY
 
 const props = defineProps<{
   show: boolean

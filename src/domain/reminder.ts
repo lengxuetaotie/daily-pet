@@ -1,3 +1,5 @@
+import { NOTIFICATION_COPY } from '@/constants/copy'
+
 /**
  * 每日提醒的纯规则：时间解析、通知内容与下一次触发时间。
  * 不依赖任何通知插件，便于单测与 Web 降级复用。
@@ -5,9 +7,9 @@
 
 export const REMINDER_NOTIFICATION_ID = 1001
 
-/** 中性文案：只提示，不制造负罪感 */
-export const REMINDER_TITLE = '今天的习惯，慢慢来'
-export const REMINDER_BODY = '到点了，方便时看一眼今天的打卡就好。'
+/** 通知文案统一来自 copy.ts：可以搞怪，但不催命 */
+export const REMINDER_TITLE = NOTIFICATION_COPY.title
+export const REMINDER_BODY = NOTIFICATION_COPY.body
 
 export interface ReminderTime {
   hour: number

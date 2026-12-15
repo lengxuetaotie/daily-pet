@@ -7,7 +7,7 @@ import { createAppRepository, type AppRepository } from '@/data/repositories/app
 import type { AppEvent, Habit, PetState } from '@/domain/types'
 
 function makePet(): PetState {
-  return { id: 'pet-1', name: '团子', createdAt: '2026-12-01T08:00:00+08:00' }
+  return { id: 'pet-1', name: '糯米', createdAt: '2026-12-01T08:00:00+08:00' }
 }
 
 function makeHabit(id: string, order: number): Habit {
@@ -64,7 +64,7 @@ describe('appRepo', () => {
     await repository.saveSettings({
       reminderEnabled: true,
       reminderTime: '07:30',
-      petName: '团子',
+      petName: '糯米',
       theme: 'system',
       schemaVersion: 1,
     })
@@ -73,7 +73,7 @@ describe('appRepo', () => {
 
     const snapshot = await repository.load()
 
-    expect(snapshot.pet?.name).toBe('团子')
+    expect(snapshot.pet?.name).toBe('糯米')
     expect(snapshot.habits).toHaveLength(1)
     expect(snapshot.settings.reminderTime).toBe('07:30')
     expect(snapshot.events.map((event) => event.id)).toEqual(['event-1'])
@@ -125,7 +125,7 @@ describe('appRepo', () => {
           settings: {
             reminderEnabled: false,
             reminderTime: '21:00',
-            petName: '团子',
+            petName: '糯米',
             theme: 'system',
             schemaVersion: 1,
           },

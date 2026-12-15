@@ -8,7 +8,7 @@ import type { CapacitorConfig } from '@capacitor/cli'
  */
 const config: CapacitorConfig = {
   appId: 'com.lengxuetaotie.petcheckin',
-  appName: '宠物打卡',
+  appName: '日日喂',
   webDir: 'dist',
   server: {
     androidScheme: 'https',
