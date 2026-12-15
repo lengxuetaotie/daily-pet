@@ -1,0 +1,126 @@
+:root {
+  --app-bg: #f7f8fa;
+  --app-max-width: 540px;
+  --van-primary-color: #07c160;
+
+  color-scheme: light;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--app-bg);
+  color: #323233;
+}
+
+#app {
+  max-width: var(--app-max-width);
+  margin: 0 auto;
+  background: var(--app-bg);
+  overflow-x: hidden;
+}
+
+.app-shell {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+}
+
+.app-shell__content {
+  flex: 1;
+}
+
+.page {
+  padding: calc(12px + env(safe-area-inset-top)) 0 calc(16px + env(safe-area-inset-bottom));
+}
+
+.page__header {
+  padding: 8px 20px 16px;
+}
+
+.page__eyebrow {
+  margin: 0 0 6px;
+  color: #969799;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.page__title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.page__subtitle {
+  margin: 8px 0 0;
+  color: #646566;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.placeholder-card {
+  margin: 0 16px 20px;
+  padding: 20px 16px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(100, 101, 102, 0.06);
+}
+
+.placeholder-card__title {
+  margin-bottom: 8px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.placeholder-card__text {
+  margin: 0 0 16px;
+  color: #646566;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 16px 20px;
+  padding: 20px 16px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(100, 101, 102, 0.06);
+}
+
+.profile-card__name {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.profile-card__hint {
+  margin-top: 4px;
+  color: #969799;
+  font-size: 12px;
+}
+
+.van-tabbar--fixed {
+  right: auto;
+  left: 50%;
+  width: 100%;
+  max-width: var(--app-max-width);
+  transform: translateX(-50%);
+}
