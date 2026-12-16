@@ -131,9 +131,9 @@ cd android && ./gradlew assembleRelease
 
 ```json
 {
-  "version": "0.6.1",
-  "versionCode": 24,
-  "releasedVersionCodes": [4, 8, 15, 19, 21, 22, 23]
+  "version": "0.6.2",
+  "versionCode": 25,
+  "releasedVersionCodes": [4, 8, 15, 19, 21, 22, 23, 24]
 }
 ```
 
@@ -158,6 +158,7 @@ cd android && ./gradlew assembleRelease
 | 0.5.0 试装包 | 8 | 本地 `VERSION_CODE` 覆盖（已废弃的机制） |
 | 0.6.0 | 23 | `version.json`（本轮统一起） |
 | 0.6.1 | 24 | `version.json` |
+| 0.6.2 | 25 | `version.json`（性能修复） |
 
 ### CI 自动出 release 包
 

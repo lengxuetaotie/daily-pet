@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { ACHIEVEMENT_DECORATIONS } from '@/config/achievements'
@@ -22,6 +22,29 @@ const app = useAppStore()
 const router = useRouter()
 const { show } = useFeedback()
 const projection = computed(() => app.projection)
+
+/** 阶段形态在首屏下方：滚到附近再挂载 4 只宠物，避免首次进入图鉴时集中生成 SVG */
+const stagesSentinel = ref<HTMLElement | null>(null)
+const stagesVisible = ref(false)
+let stagesObserver: IntersectionObserver | null = null
+
+onMounted(() => {
+  if (!stagesSentinel.value || typeof IntersectionObserver === 'undefined') {
+    stagesVisible.value = true
+    return
+  }
+  stagesObserver = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      stagesVisible.value = true
+      stagesObserver?.disconnect()
+    },
+    { rootMargin: '240px 0px' },
+  )
+  stagesObserver.observe(stagesSentinel.value)
+})
+
+onBeforeUnmount(() => stagesObserver?.disconnect())
 
 const EQUIP_ERRORS: Record<string, string> = {
   unknown_decoration: '装饰不存在',
@@ -125,9 +148,7 @@ const milestones = computed(() =>
   })),
 )
 
-const collectedStages = computed(
-  () => stageCards.value.filter((stage) => stage.unlocked).length,
-)
+const collectedStages = computed(() => stageCards.value.filter((stage) => stage.unlocked).length)
 
 function goBack() {
   void router.push(ROUTE_PATHS.pet)
@@ -158,8 +179,9 @@ async function toggleEquip(decorationId: string) {
         <h1 class="codex-header__title">图鉴</h1>
         <p class="codex-header__subtitle">
           已解锁 {{ achievementSummary.unlocked }}/{{ achievementSummary.total }} · 阶段形态
-          {{ collectedStages }}/4 · 装饰
-          {{ app.ownedDecorations.length }}/{{ DECORATIONS.length + ACHIEVEMENT_DECORATIONS.length }}
+          {{ collectedStages }}/4 · 装饰 {{ app.ownedDecorations.length }}/{{
+            DECORATIONS.length + ACHIEVEMENT_DECORATIONS.length
+          }}
         </p>
       </div>
     </header>
@@ -176,7 +198,9 @@ async function toggleEquip(decorationId: string) {
           color="#07c160"
           track-color="#eef0f2"
         />
-        <span class="ach-progress__text">{{ achievementSummary.unlocked }}/{{ achievementSummary.total }}</span>
+        <span class="ach-progress__text"
+          >{{ achievementSummary.unlocked }}/{{ achievementSummary.total }}</span
+        >
       </div>
 
       <div class="ach-filters" role="tablist" aria-label="成就分类">
@@ -199,10 +223,19 @@ async function toggleEquip(decorationId: string) {
           v-for="achievement in visibleAchievements"
           :key="achievement.id"
           class="ach-card"
-          :class="[`ach-card--${achievement.rarity}`, { 'ach-card--locked': !achievement.unlocked }]"
+          :class="[
+            `ach-card--${achievement.rarity}`,
+            { 'ach-card--locked': !achievement.unlocked },
+          ]"
           @click="openAchievement(achievement)"
         >
-          <span class="ach-badge" :class="[`ach-badge--${achievement.rarity}`, { 'ach-badge--locked': !achievement.unlocked }]">
+          <span
+            class="ach-badge"
+            :class="[
+              `ach-badge--${achievement.rarity}`,
+              { 'ach-badge--locked': !achievement.unlocked },
+            ]"
+          >
             <van-icon :name="achievement.unlocked ? 'medal' : 'medal-o'" />
           </span>
           <p class="ach-name">
@@ -220,6 +253,7 @@ async function toggleEquip(decorationId: string) {
     </SectionCard>
 
     <SectionCard title="阶段形态" subtitle="3 / 10 / 30 / 100 天解锁，只换外观不改数值">
+      <div ref="stagesSentinel" class="stage-sentinel" aria-hidden="true" />
       <ul class="stage-grid">
         <li
           v-for="stage in stageCards"
@@ -229,10 +263,12 @@ async function toggleEquip(decorationId: string) {
         >
           <div class="stage-card__art">
             <PetAvatar
+              v-if="stagesVisible"
               :mood="stage.unlocked ? projection.mood : 'normal'"
               :stage-index="stage.index"
               size="md"
             />
+            <div v-else class="stage-card__art-skeleton" aria-hidden="true" />
             <span v-if="!stage.unlocked" class="stage-card__lock">
               <van-icon name="lock" /> 未解锁
             </span>
@@ -241,7 +277,9 @@ async function toggleEquip(decorationId: string) {
             阶段 {{ stage.index + 1 }} · {{ stage.name }}
             <span v-if="stage.current" class="stage-card__badge">当前</span>
           </p>
-          <p class="stage-card__meta">{{ stage.label }} · {{ stage.days }} 天 · 亲密度 {{ stage.intimacy }}</p>
+          <p class="stage-card__meta">
+            {{ stage.label }} · {{ stage.days }} 天 · 亲密度 {{ stage.intimacy }}
+          </p>
           <p class="stage-card__desc">{{ stage.summary }}</p>
         </li>
       </ul>
@@ -255,8 +293,12 @@ async function toggleEquip(decorationId: string) {
             <p class="codex-deco__name">
               {{ decoration.name }}
               <span v-if="decoration.equipped" class="codex-deco__tag">佩戴中</span>
-              <span v-else-if="decoration.owned" class="codex-deco__tag codex-deco__tag--plain">已拥有</span>
-              <span v-else-if="decoration.exclusive" class="codex-deco__tag codex-deco__tag--plain">成就限定</span>
+              <span v-else-if="decoration.owned" class="codex-deco__tag codex-deco__tag--plain"
+                >已拥有</span
+              >
+              <span v-else-if="decoration.exclusive" class="codex-deco__tag codex-deco__tag--plain"
+                >成就限定</span
+              >
             </p>
             <p class="codex-deco__desc">{{ decoration.description }}</p>
           </div>
@@ -291,7 +333,9 @@ async function toggleEquip(decorationId: string) {
       <div v-if="feast" class="feast-card">
         <span class="feast-card__icon"><van-icon :name="feast.icon" /></span>
         <div class="feast-card__main">
-          <p class="feast-card__name">{{ feast.name }} <span>+{{ feast.intimacy }} 亲密度</span></p>
+          <p class="feast-card__name">
+            {{ feast.name }} <span>+{{ feast.intimacy }} 亲密度</span>
+          </p>
           <p class="feast-card__meta">
             已获得 {{ feastGrants.total }} 份 · 进化 {{ feastGrants.evolution }} · 里程碑
             {{ feastGrants.milestone }} · 当前库存 {{ feastStock }}
@@ -406,7 +450,7 @@ async function toggleEquip(decorationId: string) {
 
 .codex-header__subtitle {
   margin: 4px 0 0;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 12px;
 }
 
@@ -444,6 +488,17 @@ async function toggleEquip(decorationId: string) {
   justify-content: center;
 }
 
+.stage-sentinel {
+  height: 1px;
+}
+
+.stage-card__art-skeleton {
+  width: 100%;
+  height: 120px;
+  border-radius: 14px;
+  background: #f7f8fa;
+}
+
 .stage-card--locked :deep(.pet-avatar) {
   opacity: 0.45;
   filter: grayscale(0.6);
@@ -459,7 +514,7 @@ async function toggleEquip(decorationId: string) {
   padding: 2px 7px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.92);
-  color: #696B6F;
+  color: #696b6f;
   font-size: 10px;
 }
 
@@ -481,7 +536,7 @@ async function toggleEquip(decorationId: string) {
 
 .stage-card__meta {
   margin: 0;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 11px;
 }
 
@@ -520,7 +575,7 @@ async function toggleEquip(decorationId: string) {
   justify-content: center;
   border-radius: 12px;
   background: #fff1d9;
-  color: #8A5A14;
+  color: #8a5a14;
   font-size: 17px;
 }
 
@@ -549,12 +604,12 @@ async function toggleEquip(decorationId: string) {
 
 .codex-deco__tag--plain {
   background: #fff1d9;
-  color: #8A5A14;
+  color: #8a5a14;
 }
 
 .codex-deco__desc {
   margin: 3px 0 0;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 11px;
 }
 
@@ -580,7 +635,7 @@ async function toggleEquip(decorationId: string) {
   justify-content: center;
   border-radius: 12px;
   background: #f4e8ff;
-  color: #6D28D9;
+  color: #6d28d9;
   font-size: 19px;
 }
 
@@ -595,14 +650,14 @@ async function toggleEquip(decorationId: string) {
 }
 
 .feast-card__name span {
-  color: #6D28D9;
+  color: #6d28d9;
   font-size: 11px;
   font-weight: 500;
 }
 
 .feast-card__meta {
   margin: 4px 0 0;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 11px;
   line-height: 1.6;
 }
@@ -621,13 +676,13 @@ async function toggleEquip(decorationId: string) {
 
 .milestone-item span {
   margin-left: auto;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 11px;
 }
 
 .codex-footer {
   margin: 4px 20px 16px;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 11px;
   line-height: 1.6;
   text-align: center;
@@ -668,7 +723,7 @@ async function toggleEquip(decorationId: string) {
 .ach-filter--active {
   border-color: rgba(7, 193, 96, 0.35);
   background: #eef8f2;
-  color: #056C37;
+  color: #056c37;
   font-weight: 600;
 }
 
@@ -690,6 +745,9 @@ async function toggleEquip(decorationId: string) {
   gap: 4px;
   border-radius: 14px;
   background: #fafcfb;
+  /* 28 张卡超出一屏：跳过屏外卡片的布局与绘制，首次进入图鉴更快 */
+  content-visibility: auto;
+  contain-intrinsic-size: 132px;
   text-align: center;
 }
 
@@ -711,12 +769,12 @@ async function toggleEquip(decorationId: string) {
 
 .ach-badge--rare {
   background: #eef5fe;
-  color: #0A63B8;
+  color: #0a63b8;
 }
 
 .ach-badge--epic {
   background: #fff3ec;
-  color: #A85E1C;
+  color: #a85e1c;
 }
 
 .ach-badge--legendary {
@@ -728,7 +786,7 @@ async function toggleEquip(decorationId: string) {
 .ach-badge--locked {
   background: #ebedf0;
   box-shadow: none;
-  color: #696B6F;
+  color: #696b6f;
 }
 
 .ach-name {
@@ -740,39 +798,39 @@ async function toggleEquip(decorationId: string) {
 }
 
 .ach-card--locked .ach-name {
-  color: #696B6F;
+  color: #696b6f;
 }
 
 .ach-rarity {
   margin: 0;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 10px;
 }
 
 .ach-condition {
   margin: 0;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 10px;
   line-height: 1.5;
 }
 
 .ach-progress-text {
   margin: 0;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
 .ach-note {
   margin: 12px 0 0;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 10px;
   line-height: 1.6;
   text-align: center;
 }
 
 .codex-deco__locked {
-  color: #696B6F;
+  color: #696b6f;
   font-size: 11px;
 }
 
@@ -793,7 +851,7 @@ async function toggleEquip(decorationId: string) {
 
 .ach-detail__meta {
   margin: 4px 0 0;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 11px;
 }
 
@@ -834,7 +892,7 @@ async function toggleEquip(decorationId: string) {
 
 .ach-detail__note {
   margin: 16px 0 12px;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 11px;
   line-height: 1.6;
 }

@@ -35,6 +35,23 @@ function handleVisibilityChange() {
   }
 }
 
+function prefetchViews() {
+  const warm = () => {
+    // 首次切页的懒加载与编译成本挪到空闲期，交互时只做渲染
+    void import('@/ui/views/stats/StatsView.vue')
+    void import('@/ui/views/pet/PetView.vue')
+    void import('@/ui/views/shop/ShopView.vue')
+    void import('@/ui/views/codex/CodexView.vue')
+    void import('@/ui/views/settings/SettingsView.vue')
+    void import('@/ui/views/review/MonthlyReviewView.vue')
+  }
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(warm, { timeout: 600 })
+  } else {
+    window.setTimeout(warm, 1200)
+  }
+}
+
 onMounted(() => {
   // 月初 1 日 06:00 之后首次打开：自动展示上一个自然月的回顾一次
   void bootstrap
@@ -44,6 +61,7 @@ onMounted(() => {
       const month = await app.claimAutoReviewMonth()
       if (month) void router.replace({ path: reviewPath(month), query: { auto: '1' } })
     })
+    .then(prefetchViews)
     .catch(() => undefined)
   // 点击通知回到今日页；应用在后台时也会重新落到今日
   disposeTap = onReminderTap(() => {
@@ -103,7 +121,7 @@ useDayWatcher(() => {
 
 .app-loading__eyebrow {
   margin: 0;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 12px;
   letter-spacing: 0.6px;
 }
@@ -140,7 +158,7 @@ useDayWatcher(() => {
 
 .app-loading__note {
   margin: 4px 0 0;
-  color: #696B6F;
+  color: #696b6f;
   font-size: 11px;
   text-align: center;
 }
