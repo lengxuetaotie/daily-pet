@@ -81,7 +81,8 @@ describe('四心情差异', () => {
 
     expect(deltas).toEqual([-6, 0, 12, 20])
     expect(tails).toEqual([-10, 0, 12, 22])
-    expect(blushes).toEqual([0.55, 0.42, 0.2, 0.08])
+    // 腮红按 S1 §5.2 心情表：.60 / .44 / .22 / .10
+    expect(blushes).toEqual([0.6, 0.44, 0.22, 0.1])
     expect(PET_MOOD_LOOKS.down.scale).toBeLessThan(1)
     expect(PET_MOOD_LOOKS.sad.scale).toBeLessThan(PET_MOOD_LOOKS.down.scale)
     expect(PET_MOOD_LOOKS.sad.tilt).toBe(-2)

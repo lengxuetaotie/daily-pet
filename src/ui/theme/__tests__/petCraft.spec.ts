@@ -106,7 +106,9 @@ describe('S0 参数不变量', () => {
     expect(PET_CRAFT.grain.seed).toBe(5)
     expect(PET_CRAFT.grain.baseFrequency).toBe(0.8)
     expect(PET_CRAFT.grain.octaves).toBe(2)
-    expect(PET_CRAFT.grain.opacity).toBe(0.07)
+    // S1：.07 → .05，60px 档 .035；level 0 回退到 .07
+    expect(PET_CRAFT.grain.opacity).toBe(0.05)
+    expect(PET_CRAFT.grain.s0Opacity).toBe(0.07)
     expect(PET_CRAFT.grain.blend).toBe('soft-light')
     expect(PET_CRAFT.grain.specks.count).toEqual([16, 17, 18, 20])
   })

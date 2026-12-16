@@ -655,3 +655,51 @@ export function petShadows(
   }
   return layers
 }
+
+/* ------------------------------------------------------------------ *
+ * S1 材质回退开关（docs/视觉规范.md §11.5 / S1 规格 §9）
+ * 九个系数全部乘在对应图层的 opacity 上；模块常量，不进 props，
+ * stageIndex / mood / decoration 契约不变。
+ * ------------------------------------------------------------------ */
+
+export interface PetMaterialConfig {
+  /** 0 = 关闭全部 S1（回到 S0），1 = 只留 AO + SSS + 阴影，2 = 完整 */
+  level: number
+  /** 乘在底部 SSS 暖带图层 opacity 上 */
+  sss: number
+  /** 乘在釉面弧与暖色反光上 */
+  glaze: number
+  /** 0 / 1 / 2 层外绒 + 中绒 */
+  fuzz: number
+  /** 0 / 1：地面倒影开关 */
+  reflection: number
+  /** 0 / 1：点高光开关（仍受 ≥88px 档限制） */
+  glints: number
+  /** 内部核心光与顶部柔光带 */
+  coreGlow: number
+  /** 乘在 S0 噪点透明度上（基准 .05，60px 档 .035） */
+  grainScale: number
+  /** 乘在 S0 毛刺透明度上（基准 .22） */
+  burrScale: number
+}
+
+export const PET_MATERIAL: PetMaterialConfig = {
+  level: 2,
+  sss: 1,
+  glaze: 1,
+  fuzz: 2,
+  reflection: 1,
+  glints: 1,
+  coreGlow: 1,
+  grainScale: 1,
+  burrScale: 1,
+}
+
+/** 系数合法区间：level / fuzz 为 0–2 的整数档，其余为 0–1 的乘数 */
+export function petMaterialConfigValid(cfg: PetMaterialConfig): boolean {
+  const levels = [cfg.level, cfg.fuzz]
+  if (levels.some((value) => !Number.isInteger(value) || value < 0 || value > 2)) return false
+  return [cfg.sss, cfg.glaze, cfg.reflection, cfg.glints, cfg.coreGlow, cfg.grainScale, cfg.burrScale].every(
+    (value) => Number.isFinite(value) && value >= 0 && value <= 1,
+  )
+}

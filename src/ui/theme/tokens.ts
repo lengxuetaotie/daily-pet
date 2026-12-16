@@ -88,6 +88,30 @@ export const PET_MOOD_PALETTES: Record<Mood, PetMoodPalette> = {
 /** 心情色调层淡入时长：与体态切换同步 */
 export const PET_MOOD_FADE_MS = 600
 
+/**
+ * S1 材质层配色（docs/视觉规范.md §11，参数见 S1-纯SVG材质规格.md）。
+ * 身体 6 档渐变替代 S0 单段渐变；相邻 stop 明度差控制在 4–7（0–255）。
+ */
+export const PET_MATERIAL_COLORS = {
+  /** 本体渐变：顶部受光 → 地面反光带；身体、倒影共用 */
+  bodyStops: [
+    [0, '#FFFDF8'],
+    [0.22, '#FFFCF3'],
+    [0.48, '#FFF4E3'],
+    [0.72, '#F9E6CB'],
+    [0.88, '#F0D3AE'],
+    [1, '#D9B78E'],
+  ] as ReadonlyArray<readonly [number, string]>,
+  /** AO 用暖褐，不用灰黑：避免暗部发脏 */
+  ao: '#DFBE95',
+  /** 仿次表面散射暖带：色相 20°–28° 的橙 */
+  sss: '#FFB98A',
+  /** 右下暖色反光 */
+  warmReflect: '#FFB98A',
+  /** 边缘绒毛两层（外绒 / 中绒） */
+  fuzz: '#FFF8EA',
+} as const
+
 export const PET_DECOR_COLORS = {
   scarf: '#FF8F5A',
   scarfKnot: '#F2703A',
@@ -163,7 +187,10 @@ export const PET_CRAFT = {
       octaves: 2,
       seed: [0, 0, 13, 17],
       scale: [0, 0, 2.0, 2.4],
-      opacity: 0.32,
+      /** S1：外绒 + 中绒已提供毛感，毛刺从 .32 降到 .22 */
+      opacity: 0.22,
+      /** 回退到 S0 时的基准值（level 0 生效） */
+      s0Opacity: 0.32,
     },
     rim: {
       angle: 135,
@@ -180,9 +207,12 @@ export const PET_CRAFT = {
     baseFrequency: 0.8,
     octaves: 2,
     seed: 5,
-    opacity: 0.07,
+    /** S1：整体提亮后噪点会显脏，基准 .07 → .05（60px 档 .035） */
+    opacity: 0.05,
+    /** 回退到 S0 时的基准值（level 0 生效） */
+    s0Opacity: 0.07,
     blend: 'soft-light',
-    specks: { count: [16, 17, 18, 20], r: [0.5, 0.9], opacity: [0.1, 0.16], whiteRatio: 0.6 },
+    specks: { count: [16, 17, 18, 20], r: [0.5, 0.9], opacity: [0.1, 0.13], whiteRatio: 0.6 },
     faceExclusion: { x1: 36, x2: 84, y1: 56, y2: 92 },
   },
   eye: {
@@ -208,7 +238,7 @@ export const PET_CRAFT = {
       corner: 0.8,
       mouthW: 7.2,
       cheekDy: 0,
-      cheekOpacity: 0.55,
+      cheekOpacity: 0.6,
       breath: 1.0,
       blinkPeriod: 4800,
       mouthDy: 0,
@@ -220,7 +250,7 @@ export const PET_CRAFT = {
       corner: 0,
       mouthW: 7.2,
       cheekDy: 0.2,
-      cheekOpacity: 0.42,
+      cheekOpacity: 0.44,
       breath: 1.0,
       blinkPeriod: 4800,
       mouthDy: 0,
@@ -232,7 +262,7 @@ export const PET_CRAFT = {
       corner: -0.6,
       mouthW: 6.6,
       cheekDy: 0.8,
-      cheekOpacity: 0.2,
+      cheekOpacity: 0.22,
       breath: 0.6,
       blinkPeriod: 7000,
       mouthDy: 0,
@@ -244,7 +274,7 @@ export const PET_CRAFT = {
       corner: -1.4,
       mouthW: 6.2,
       cheekDy: 1.2,
-      cheekOpacity: 0.08,
+      cheekOpacity: 0.1,
       breath: 0.4,
       blinkPeriod: 0,
       mouthDy: 0.4,

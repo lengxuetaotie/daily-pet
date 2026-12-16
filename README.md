@@ -131,9 +131,9 @@ cd android && ./gradlew assembleRelease
 
 ```json
 {
-  "version": "0.6.2",
-  "versionCode": 25,
-  "releasedVersionCodes": [4, 8, 15, 19, 21, 22, 23, 24]
+  "version": "0.7.0",
+  "versionCode": 26,
+  "releasedVersionCodes": [4, 8, 15, 19, 21, 22, 23, 24, 25]
 }
 ```
 
@@ -159,6 +159,7 @@ cd android && ./gradlew assembleRelease
 | 0.6.0 | 23 | `version.json`（本轮统一起） |
 | 0.6.1 | 24 | `version.json` |
 | 0.6.2 | 25 | `version.json`（性能修复） |
+| 0.7.0 | 26 | `version.json`（S1 材质层） |
 
 ### CI 自动出 release 包
 

@@ -60,8 +60,8 @@ describe('PetStageArt 渲染', () => {
     const stage1 = await render('normal', 0)
     const stage3 = await render('normal', 2)
 
-    expect(stage1).not.toContain('pet-art__fuzz')
-    expect(stage3).toContain('pet-art__fuzz')
+    expect(stage1).not.toContain('class="pet-art__fuzz"')
+    expect(stage3).toContain('class="pet-art__fuzz"')
     for (const html of [stage1, stage3]) {
       expect(html).toContain('pet-art__scallop')
       expect(html).toContain('pet-art__rim')

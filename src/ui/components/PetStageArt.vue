@@ -5,6 +5,11 @@ import type { Mood } from '@/domain/types'
 import { decorationArt } from '@/config/achievements'
 import PetEye from '@/ui/components/PetEye.vue'
 import {
+  petMaterialGeometry,
+  petMaterialLayers,
+  petStarPath,
+} from '@/ui/theme/petMaterial'
+import {
   PET_CENTER_X,
   PET_CRAFT_LARGE_PX,
   PET_POSE_ORIGIN,
@@ -33,6 +38,7 @@ import {
   PET_COLORS,
   PET_CRAFT,
   PET_DECOR_COLORS,
+  PET_MATERIAL_COLORS,
   PET_MOOD_FADE_MS,
   PET_MOOD_PALETTES,
 } from '@/ui/theme/tokens'
@@ -45,6 +51,9 @@ import {
  * - 动画层只动 transform / opacity，filter 恒为 none；
  * - 全文档仅 1 个 feTurbulence（噪点 pattern），每只宠物静态 primitive = 1；
  * - 60px 档关闭烘焙毛刺与视线跟随，只保留路径扇贝 + 边缘光。
+ *
+ * S1 材质（§11）：20 层固定顺序，全部是静态路径 / 椭圆 / 渐变；
+ * 每层 opacity = 基准 × PET_MATERIAL 系数，坐标一律由 rx/ry/cy 推导。
  */
 const props = withDefaults(
   defineProps<{
@@ -74,10 +83,28 @@ const gradientIds = computed(() => {
     blush: `${prefix}-blush`,
     rim: `${prefix}-rim`,
     bodyClip: `${prefix}-clip`,
+    ao: `${prefix}-ao`,
+    sss: `${prefix}-sss`,
+    core: `${prefix}-core`,
+    glaze: `${prefix}-glaze`,
+    reflFade: `${prefix}-refl-fade`,
+    reflMask: `${prefix}-refl-mask`,
   }
 })
 
 const stage = computed(() => resolvePetStage(props.stageIndex))
+const material = computed(() => petMaterialLayers(widthPx.value, props.mood))
+const materialGeo = computed(() => petMaterialGeometry(stage.value))
+/** S1 六档渐变；level 0 回退到 S0 的三段渐变 */
+const bodyStops = computed<ReadonlyArray<readonly [number, string]>>(() =>
+  material.value.bodyGradient
+    ? PET_MATERIAL_COLORS.bodyStops
+    : [
+        [0, PET_MOOD_PALETTES.normal.bodyTop],
+        [0.58, PET_MOOD_PALETTES.normal.bodyMid],
+        [1, PET_MOOD_PALETTES.normal.bodyBottom],
+      ],
+)
 const decoArt = computed(() => decorationArt(props.decoration))
 const moodLook = computed(() => PET_MOOD_LOOKS[props.mood])
 const poseCss = computed(() => petPoseCss(moodLook.value))
@@ -91,9 +118,6 @@ const fuzzPath = computed(() => (showFuzz.value ? petEdgeFuzzPath(stage.value) :
 const scallopPath = computed(() => petScallopPath(stage.value))
 const bodyPath = computed(() => petBlobPath(stage.value))
 const grainSpecks = computed(() => petGrainSpecks(stage.value, props.mood))
-const grainOpacity = computed(() =>
-  large.value ? PET_CRAFT.grain.opacity : PET_CRAFT.grain.opacity * 0.7,
-)
 const brow = computed(() => petBrowPath(stage.value, props.mood))
 const lid = computed(() => petLidPath(stage.value, props.mood))
 const mouthPath = computed(() => petMouthPath(stage.value, props.mood))
@@ -156,19 +180,8 @@ const stars = computed(() => {
     { cx: 82, cy: cy - 20, r: 3.4, fill: PET_COLORS.highlight, opacity: 0.85 },
     { cx: 60, cy: cy - 36, r: 3, fill: PET_COLORS.star, opacity: 0.9 },
   ]
-  return spec.map((item) => ({ ...item, d: starPath(item.cx, item.cy, item.r) }))
+  return spec.map((item) => ({ ...item, d: petStarPath(item.cx, item.cy, item.r) }))
 })
-
-function starPath(cx: number, cy: number, size: number): string {
-  const k = size * 0.34
-  return [
-    `M ${cx} ${cy - size}`,
-    `Q ${cx + k} ${cy - k} ${cx + size} ${cy}`,
-    `Q ${cx + k} ${cy + k} ${cx} ${cy + size}`,
-    `Q ${cx - k} ${cy + k} ${cx - size} ${cy}`,
-    `Q ${cx - k} ${cy - k} ${cx} ${cy - size} Z`,
-  ].join(' ')
-}
 
 function round(value: number): number {
   return Math.round(value * 100) / 100
@@ -271,10 +284,14 @@ watch(large, (isLarge) => {
     aria-hidden="true"
   >
     <defs>
-      <linearGradient :id="gradientIds.bodyBase" x1="0.2" y1="0" x2="0.25" y2="1">
-        <stop offset="0" :stop-color="PET_MOOD_PALETTES.normal.bodyTop" />
-        <stop offset="0.58" :stop-color="PET_MOOD_PALETTES.normal.bodyMid" />
-        <stop offset="1" :stop-color="PET_MOOD_PALETTES.normal.bodyBottom" />
+      <!-- 本体渐变：S1 六档色调分离；level 0 回退 S0 三段 -->
+      <linearGradient :id="gradientIds.bodyBase" x1="0.18" y1="0" x2="0.26" y2="1">
+        <stop
+          v-for="stop in bodyStops"
+          :key="stop[0]"
+          :offset="stop[0]"
+          :stop-color="stop[1]"
+        />
       </linearGradient>
       <!-- 心情层：调色板档位 + 双层淡入，替代 CSS filter 降饱和 -->
       <linearGradient :id="gradientIds.bodyTone" x1="0.2" y1="0" x2="0.25" y2="1">
@@ -303,6 +320,57 @@ watch(large, (isLarge) => {
           :stop-opacity="stop[1]"
         />
       </linearGradient>
+      <!-- S1 AO：暖褐内阴影，不用灰黑 -->
+      <radialGradient :id="gradientIds.ao" cx="0.5" cy="0.42" r="0.58">
+        <stop offset="0" :stop-color="PET_MATERIAL_COLORS.ao" stop-opacity="0.5" />
+        <stop offset="0.62" :stop-color="PET_MATERIAL_COLORS.ao" stop-opacity="0.16" />
+        <stop offset="1" :stop-color="PET_MATERIAL_COLORS.ao" stop-opacity="0" />
+      </radialGradient>
+      <!-- S1 SSS 暖带：橙，不越界到五官区 -->
+      <radialGradient :id="gradientIds.sss" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" :stop-color="PET_MATERIAL_COLORS.sss" stop-opacity="0.55" />
+        <stop offset="1" :stop-color="PET_MATERIAL_COLORS.sss" stop-opacity="0" />
+      </radialGradient>
+      <!-- S1 内部核心光：提亮 AO 与 SSS 之间的中段 -->
+      <radialGradient :id="gradientIds.core" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9" />
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0" />
+      </radialGradient>
+      <!-- S1 釉面弧：沿路径方向 .72 → .18 → 0，userSpaceOnUse 保证方向正确 -->
+      <linearGradient
+        :id="gradientIds.glaze"
+        gradientUnits="userSpaceOnUse"
+        :x1="materialGeo.glaze.from.x"
+        :y1="materialGeo.glaze.from.y"
+        :x2="materialGeo.glaze.to.x"
+        :y2="materialGeo.glaze.to.y"
+      >
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.72" />
+        <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.18" />
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0" />
+      </linearGradient>
+      <!-- S1 倒影遮罩：地面线以下 14 单位渐隐 -->
+      <linearGradient :id="gradientIds.reflFade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55" />
+        <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.12" />
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0" />
+      </linearGradient>
+      <mask
+        :id="gradientIds.reflMask"
+        maskUnits="userSpaceOnUse"
+        x="0"
+        :y="materialGeo.reflection.maskY"
+        width="120"
+        :height="materialGeo.reflection.maskHeight"
+      >
+        <rect
+          x="0"
+          :y="materialGeo.reflection.maskY"
+          width="120"
+          :height="materialGeo.reflection.maskHeight"
+          :fill="`url(#${gradientIds.reflFade})`"
+        />
+      </mask>
       <clipPath :id="gradientIds.bodyClip">
         <path :d="bodyPath" />
       </clipPath>
@@ -352,6 +420,18 @@ watch(large, (isLarge) => {
         :fill="PET_CRAFT.shadow.color"
         :opacity="shadow.opacity"
       />
+    </g>
+
+    <!-- S1 地面倒影：镜像 bodyD + mask 渐隐，只随地面线固定，不参与呼吸位移 -->
+    <g
+      v-if="material.reflection > 0"
+      class="pet-art__reflection"
+      :mask="`url(#${gradientIds.reflMask})`"
+      :opacity="material.reflection"
+    >
+      <g :transform="materialGeo.reflection.transform">
+        <path :d="bodyPath" :fill="`url(#${gradientIds.bodyBase})`" />
+      </g>
     </g>
 
     <g class="pet-art__lift">
@@ -465,13 +545,28 @@ watch(large, (isLarge) => {
         </g>
 
         <g class="pet-art__body" :style="{ transformOrigin: 'var(--body-origin)' }">
+          <!-- 4/5 外绒 + 中绒：与本体同 N 同相位，必须在身体之前 -->
+          <path
+            v-if="material.outerFuzz > 0"
+            class="pet-art__fuzz-outer"
+            :d="materialGeo.outerFuzz"
+            :fill="PET_MATERIAL_COLORS.fuzz"
+            :opacity="material.outerFuzz"
+          />
+          <path
+            v-if="material.middleFuzz > 0"
+            class="pet-art__fuzz-middle"
+            :d="materialGeo.middleFuzz"
+            :fill="PET_MATERIAL_COLORS.fuzz"
+            :opacity="material.middleFuzz"
+          />
           <!-- 烘焙毛刺：仅阶段 3–4、仅 ≥88px；确定性路径抖动，不进滤镜 -->
           <path
             v-if="fuzzPath"
             class="pet-art__fuzz"
             :d="fuzzPath"
             :fill="PET_COLORS.bodyBottom"
-            :opacity="PET_CRAFT.fuzz.displacement.opacity"
+            :opacity="material.burr"
           />
           <!-- 扇贝边：边缘绒毛的基础层，零运行时成本 -->
           <path
@@ -491,7 +586,7 @@ watch(large, (isLarge) => {
             class="pet-art__grain"
             :d="bodyPath"
             :fill="`url(#${PET_GRAIN_PATTERN_ID})`"
-            :opacity="grainOpacity"
+            :opacity="material.grain"
           />
           <g class="pet-art__specks" :clip-path="`url(#${gradientIds.bodyClip})`">
             <circle
@@ -504,6 +599,94 @@ watch(large, (isLarge) => {
               :opacity="speck.opacity"
             />
           </g>
+          <!-- 9–15 材质层：全部裁在 bodyD 内，不得溢出轮廓 -->
+          <g class="pet-art__material" :clip-path="`url(#${gradientIds.bodyClip})`">
+            <ellipse
+              v-if="material.ao > 0"
+              class="pet-art__ao"
+              :cx="round(materialGeo.ao.cx)"
+              :cy="round(materialGeo.ao.cy)"
+              :rx="round(materialGeo.ao.rx)"
+              :ry="round(materialGeo.ao.ry)"
+              :fill="`url(#${gradientIds.ao})`"
+              :opacity="material.ao"
+            />
+            <!-- level 0 回退：S0 内阴影 -->
+            <ellipse
+              v-else
+              class="pet-art__shade"
+              :cx="PET_CENTER_X"
+              :cy="round(stage.cy + stage.ry * 0.6)"
+              :rx="round(stage.rx * 0.82)"
+              :ry="round(stage.ry * 0.5)"
+              :fill="`url(#${gradientIds.shade})`"
+            />
+            <ellipse
+              v-if="material.sss > 0"
+              class="pet-art__sss"
+              :cx="round(materialGeo.sss.cx)"
+              :cy="round(materialGeo.sss.cy)"
+              :rx="round(materialGeo.sss.rx)"
+              :ry="round(materialGeo.sss.ry)"
+              :fill="`url(#${gradientIds.sss})`"
+              :opacity="material.sss"
+            />
+            <ellipse
+              v-if="material.core > 0"
+              class="pet-art__core"
+              :cx="round(materialGeo.core.cx)"
+              :cy="round(materialGeo.core.cy)"
+              :rx="round(materialGeo.core.rx)"
+              :ry="round(materialGeo.core.ry)"
+              :fill="`url(#${gradientIds.core})`"
+              :opacity="material.core"
+            />
+            <!-- 12 顶部面高光（S0）：0.46rx × 0.30ry，绕中心 −18° -->
+            <ellipse
+              v-if="material.topHighlight > 0"
+              class="pet-art__top-hi"
+              :cx="round(materialGeo.topHighlight.cx)"
+              :cy="round(materialGeo.topHighlight.cy)"
+              :rx="round(materialGeo.topHighlight.rx)"
+              :ry="round(materialGeo.topHighlight.ry)"
+              :fill="`url(#${gradientIds.highlight})`"
+              :opacity="material.topHighlight"
+              :transform="`rotate(${materialGeo.topHighlight.rotate} ${round(materialGeo.topHighlight.cx)} ${round(materialGeo.topHighlight.cy)})`"
+            />
+            <!-- 13 顶部柔光带：半透明实心椭圆，上缘被 bodyD 裁成帽檐 -->
+            <ellipse
+              v-if="material.sheen > 0"
+              class="pet-art__sheen"
+              :cx="round(materialGeo.sheen.cx)"
+              :cy="round(materialGeo.sheen.cy)"
+              :rx="round(materialGeo.sheen.rx)"
+              :ry="round(materialGeo.sheen.ry)"
+              :fill="PET_COLORS.highlight"
+              :opacity="material.sheen"
+            />
+            <!-- 14 釉面弧（线高光）：管「面」，与 S0 边缘光（管「边」）相距 ≥3 单位 -->
+            <path
+              v-if="material.glaze > 0"
+              class="pet-art__glaze"
+              :d="materialGeo.glaze.d"
+              fill="none"
+              :stroke="`url(#${gradientIds.glaze})`"
+              :stroke-width="materialGeo.glaze.width"
+              stroke-linecap="round"
+              :opacity="material.glaze"
+            />
+            <!-- 15 暖色反光：只画右下次亮面，不闭合 -->
+            <path
+              v-if="material.warm > 0"
+              class="pet-art__warm"
+              :d="materialGeo.warm.d"
+              fill="none"
+              :stroke="PET_MATERIAL_COLORS.warmReflect"
+              stroke-width="1.2"
+              stroke-linecap="round"
+              :opacity="material.warm"
+            />
+          </g>
           <!-- 边缘光：左上打光，右下衰减到 0 -->
           <path
             class="pet-art__rim"
@@ -511,21 +694,6 @@ watch(large, (isLarge) => {
             fill="none"
             :stroke="`url(#${gradientIds.rim})`"
             :stroke-width="PET_CRAFT.fuzz.rim.width"
-          />
-          <ellipse
-            :cx="PET_CENTER_X"
-            :cy="round(stage.cy + stage.ry * 0.6)"
-            :rx="round(stage.rx * 0.82)"
-            :ry="round(stage.ry * 0.5)"
-            :fill="`url(#${gradientIds.shade})`"
-          />
-          <ellipse
-            :cx="round(PET_CENTER_X - stage.rx * 0.3)"
-            :cy="round(stage.cy - stage.ry * 0.6)"
-            :rx="round(stage.rx * 0.42)"
-            :ry="round(stage.ry * 0.26)"
-            :fill="`url(#${gradientIds.highlight})`"
-            :transform="`rotate(-18 ${round(PET_CENTER_X - stage.rx * 0.3)} ${round(stage.cy - stage.ry * 0.6)})`"
           />
           <ellipse
             :cx="round(PET_CENTER_X - stage.rx * 0.38)"
@@ -559,6 +727,16 @@ watch(large, (isLarge) => {
               :transform="`rotate(16 ${round(rightArmX)} ${round(armY)})`"
             />
           </template>
+          <!-- 17 点高光：仅 ≥88px，身体之后、脸之前 -->
+          <g v-if="material.glints > 0" class="pet-art__glints">
+            <path
+              v-for="(glint, index) in materialGeo.glints"
+              :key="index"
+              :d="glint.d"
+              :fill="PET_COLORS.highlight"
+              :opacity="round(glint.opacity * material.glints)"
+            />
+          </g>
         </g>
 
         <g class="pet-art__face" :style="{ transformOrigin: 'var(--face-origin)' }">
@@ -756,11 +934,11 @@ watch(large, (isLarge) => {
             opacity="0.45"
           />
           <path
-            :d="starPath(PET_CENTER_X - stage.rx - 10, stage.cy - stage.ry * 0.5, 2.8)"
+            :d="petStarPath(PET_CENTER_X - stage.rx - 10, stage.cy - stage.ry * 0.5, 2.8)"
             :fill="PET_DECOR_COLORS.ring"
           />
           <path
-            :d="starPath(PET_CENTER_X + stage.rx + 10, stage.cy + stage.ry * 0.42, 2.2)"
+            :d="petStarPath(PET_CENTER_X + stage.rx + 10, stage.cy + stage.ry * 0.42, 2.2)"
             :fill="PET_DECOR_COLORS.ring"
           />
         </g>
@@ -804,7 +982,12 @@ watch(large, (isLarge) => {
 }
 
 .pet-art__shadow,
-.pet-art__fuzz {
+.pet-art__fuzz,
+.pet-art__reflection,
+.pet-art__fuzz-outer,
+.pet-art__fuzz-middle,
+.pet-art__material,
+.pet-art__glints {
   pointer-events: none;
 }
 
