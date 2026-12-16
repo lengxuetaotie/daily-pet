@@ -11,7 +11,8 @@ import {
 } from '@/constants/copy'
 import type { Habit } from '@/domain/types'
 import { APP_VERSION } from '@/constants/app'
-import { ROUTE_PATHS } from '@/constants/tabs'
+import { ROUTE_PATHS, reviewPath } from '@/constants/tabs'
+import { formatMonthLabel } from '@/domain/calendar'
 import { useAppStore, type ImportPlan } from '@/stores/useAppStore'
 import HabitEditorPopup, { type HabitDraft } from '@/ui/components/HabitEditorPopup.vue'
 import SectionCard from '@/ui/components/SectionCard.vue'
@@ -231,6 +232,13 @@ function goCodex() {
   void router.push(ROUTE_PATHS.codex)
 }
 
+const latestReviewMonth = computed(() => app.reviewMonths[0] ?? null)
+
+function goReview() {
+  if (!latestReviewMonth.value) return
+  void router.push(reviewPath(latestReviewMonth.value))
+}
+
 </script>
 
 <template>
@@ -262,6 +270,13 @@ function goCodex() {
           </span>
         </template>
       </van-cell>
+      <van-cell
+        v-if="latestReviewMonth"
+        title="每月回顾"
+        :value="formatMonthLabel(latestReviewMonth)"
+        is-link
+        @click="goReview"
+      />
     </van-cell-group>
 
     <SectionCard

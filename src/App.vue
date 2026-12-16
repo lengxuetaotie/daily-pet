@@ -3,14 +3,16 @@ import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { APP_TITLE } from '@/constants/app'
-import { ROUTE_PATHS } from '@/constants/tabs'
+import { ROUTE_PATHS, reviewPath } from '@/constants/tabs'
 import { onReminderTap } from '@/platform'
+import { useAppStore } from '@/stores/useAppStore'
 import { useBootstrapStore } from '@/stores/useBootstrap'
 import AppFeedback from '@/ui/components/AppFeedback.vue'
 import TabBar from '@/ui/layout/TabBar.vue'
 import { useDayWatcher } from '@/ui/composables/useToday'
 
 const bootstrap = useBootstrapStore()
+const app = useAppStore()
 const router = useRouter()
 
 let disposeTap: (() => void) | null = null
@@ -34,7 +36,15 @@ function handleVisibilityChange() {
 }
 
 onMounted(() => {
-  void bootstrap.init()
+  // 月初 1 日 06:00 之后首次打开：自动展示上一个自然月的回顾一次
+  void bootstrap
+    .init()
+    .then(async () => {
+      if (bootstrap.projection.onboardingRequired) return
+      const month = await app.claimAutoReviewMonth()
+      if (month) void router.replace({ path: reviewPath(month), query: { auto: '1' } })
+    })
+    .catch(() => undefined)
   // 点击通知回到今日页；应用在后台时也会重新落到今日
   disposeTap = onReminderTap(() => {
     void router.replace('/home')

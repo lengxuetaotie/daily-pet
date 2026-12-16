@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import { MAKEUP_CONFIG } from '@/config/makeup'
-import { monthKeyOf, toLocalDateKey } from '@/domain/calendar'
+import { REVIEW_COPY } from '@/constants/copy'
+import { reviewPath } from '@/constants/tabs'
+import { formatMonthLabel, monthKeyOf, toLocalDateKey } from '@/domain/calendar'
 import { useAppStore } from '@/stores/useAppStore'
 import MakeupPopup from '@/ui/components/MakeupPopup.vue'
 import MonthHeatmap from '@/ui/components/MonthHeatmap.vue'
@@ -11,8 +14,24 @@ import StatTile from '@/ui/components/StatTile.vue'
 import { useFeedback } from '@/ui/composables/useFeedback'
 
 const app = useAppStore()
+const router = useRouter()
 const { show } = useFeedback()
 const projection = computed(() => app.projection)
+
+const latestReviewMonth = computed(() => app.reviewMonths[0] ?? null)
+const latestReview = computed(() =>
+  latestReviewMonth.value ? app.getMonthlyReview(latestReviewMonth.value) : null,
+)
+const latestReviewHint = computed(() => {
+  const review = latestReview.value
+  if (!review) return ''
+  if (review.kind === 'light') return `${REVIEW_COPY.lightTitle} · ${REVIEW_COPY.lightBody}`
+  return `${review.checkinDays} 天打卡 · 最长连续 ${review.longestStreak} 天 · 喂了 ${review.feedCount} 顿`
+})
+
+function openReview(month: string) {
+  void router.push(reviewPath(month))
+}
 
 const monthKey = ref(monthKeyOf(app.today))
 const heatmap = computed(() => app.getMonthHeatmap(monthKey.value))
@@ -77,6 +96,33 @@ async function handleMakeup(date: string, payment: 'card' | 'points') {
       <StatTile label="最长连续" :value="projection.longestStreak" unit="天" />
       <StatTile label="本月打卡" :value="heatmap.checkinDays" unit="天" tone="warm" />
     </div>
+
+    <SectionCard :title="REVIEW_COPY.title" :subtitle="REVIEW_COPY.entryHint">
+      <button
+        v-if="latestReviewMonth"
+        class="review-entry"
+        type="button"
+        @click="openReview(latestReviewMonth)"
+      >
+        <span class="review-entry__month">{{ formatMonthLabel(latestReviewMonth) }}</span>
+        <span class="review-entry__hint">{{ latestReviewHint }}</span>
+        <van-icon name="arrow" />
+      </button>
+      <p v-else class="note">{{ REVIEW_COPY.noData }}</p>
+
+      <div v-if="app.reviewMonths.length > 1" class="review-months">
+        <button
+          v-for="month in app.reviewMonths"
+          :key="month"
+          class="review-months__item"
+          :class="{ 'is-active': month === latestReviewMonth }"
+          type="button"
+          @click="openReview(month)"
+        >
+          {{ formatMonthLabel(month) }}
+        </button>
+      </div>
+    </SectionCard>
 
     <SectionCard title="基础统计">
       <ul class="stat-list">
@@ -171,5 +217,54 @@ async function handleMakeup(date: string, payment: 'card' | 'points') {
   color: #969799;
   font-size: 12px;
   line-height: 1.7;
+}
+
+.review-entry {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: none;
+  border-radius: 14px;
+  background: #f2f9f4;
+  text-align: left;
+}
+
+.review-entry__month {
+  flex: none;
+  color: #1f2329;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.review-entry__hint {
+  flex: 1;
+  overflow: hidden;
+  color: #3f7d5a;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-months {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.review-months__item {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 999px;
+  background: #f2f3f5;
+  color: #646566;
+  font-size: 11px;
+}
+
+.review-months__item.is-active {
+  background: #e8f7ee;
+  color: #07a854;
 }
 </style>

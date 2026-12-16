@@ -1,6 +1,6 @@
 {
   "name": "pet-habit",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "手机端本地打卡养成 App（Vue3 + Vant4 + Capacitor 7）",
@@ -10,7 +10,8 @@
   "packageManager": "pnpm@10.12.4",
   "scripts": {
     "dev": "vite --host",
-    "build": "vue-tsc --noEmit && vite build",
+    "build": "node scripts/verify-version.mjs && vue-tsc --noEmit && vite build",
+    "version:check": "node scripts/verify-version.mjs",
     "preview": "vite preview --host",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",

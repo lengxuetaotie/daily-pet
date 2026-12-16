@@ -2,7 +2,6 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 
 import { APP_TITLE } from '@/constants/app'
 import { ROUTE_PATHS } from '@/constants/tabs'
-
 const APP_DOCUMENT_TITLE = APP_TITLE
 
 const router = createRouter({
@@ -45,6 +44,12 @@ const router = createRouter({
       name: 'stats',
       component: () => import('@/ui/views/stats/StatsView.vue'),
       meta: { title: '数据' },
+    },
+    {
+      path: '/review/:month',
+      name: 'review',
+      component: () => import('@/ui/views/review/MonthlyReviewView.vue'),
+      meta: { title: '每月回顾', hideTabBar: true },
     },
     {
       path: ROUTE_PATHS.settings,

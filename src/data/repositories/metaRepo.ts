@@ -5,6 +5,8 @@ export const META_KEYS = {
   deviceId: 'deviceId',
   /** 已查看过的成就数量：只做红点已读状态，不是解锁事实来源 */
   achievementSeenCount: 'achievementSeenCount',
+  /** 已自动展示过月报的回顾月份：同月不再自动出现，不是月报数据来源 */
+  reviewAutoShownMonth: 'reviewAutoShownMonth',
 } as const
 
 export interface MetaRepository {

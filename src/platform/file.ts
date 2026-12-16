@@ -61,8 +61,61 @@ async function saveNative(filename: string, content: string): Promise<SaveFileRe
   }
 }
 
-/** 选择本地 JSON 文件并读取文本；用户取消时返回 null */
-export function pickTextFile(accept = '.json,application/json'): Promise<string | null> {
+/**
+ * 保存 / 分享 PNG 图片（分享图用）。
+ * - 原生：写入缓存后调系统分享面板；
+ * - Web：直接触发浏览器下载 PNG，不报错。
+ */
+export async function savePngFile(filename: string, dataUrl: string): Promise<SaveFileResult> {
+  if (Capacitor.isNativePlatform()) return saveNativePng(filename, dataUrl)
+
+  try {
+    const anchor = document.createElement('a')
+    anchor.href = dataUrl
+    anchor.download = filename
+    anchor.rel = 'noopener'
+    document.body.append(anchor)
+    anchor.click()
+    anchor.remove()
+    return 'saved'
+  } catch {
+    return 'failed'
+  }
+}
+
+async function saveNativePng(filename: string, dataUrl: string): Promise<SaveFileResult> {
+  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
+  if (!base64) return 'failed'
+
+  try {
+    const { Directory, Filesystem } = await import('@capacitor/filesystem')
+    const { Share } = await import('@capacitor/share')
+
+    const written = await Filesystem.writeFile({
+      path: filename,
+      data: base64,
+      directory: Directory.Cache,
+    })
+
+    try {
+      await Share.share({
+        title: '日日喂 · 每月回顾',
+        dialogTitle: '保存或分享月报图片',
+        files: [written.uri],
+      })
+      return 'saved'
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause)
+      return /cancel/i.test(message) ? 'cancelled' : 'failed'
+    }
+  } catch {
+    return 'failed'
+  }
+}
+
+/** 选择本地 JSON 文件并读取文本；用户取消时返回 null */ export function pickTextFile(
+  accept = '.json,application/json',
+): Promise<string | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'

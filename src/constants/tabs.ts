@@ -13,6 +13,11 @@ export const ROUTE_PATHS = {
   onboarding: '/onboarding',
 } as const
 
+/** 月报是独立全屏页，路径带 YYYY-MM 参数 */
+export function reviewPath(month: string): string {
+  return `/review/${month}`
+}
+
 export interface TabItem {
   name: RouteRecordName
   path: string

@@ -1,9 +1,19 @@
 apply plugin: 'com.android.application'
 
-// 版本号与签名信息全部来自环境变量，仓库里不出现任何密码。
-// VERSION_CODE / VERSION_NAME 在 CI 由 workflow 注入，本地手动打包时可显式传入。
-def releaseVersionCode = (System.getenv('VERSION_CODE') ?: '1').toInteger()
-def releaseVersionName = System.getenv('VERSION_NAME') ?: '0.1.0'
+// 版本号唯一来源：仓库根目录 version.json。
+// CI 与本地都从同一个文件读取，不再混用 github.run_number / VERSION_CODE 环境变量，
+// 避免出现「0.4.0 是 21、0.5.0 是 8」这种新包小于旧包、无法覆盖安装的问题。
+// 签名信息仍全部来自环境变量，仓库里不出现任何密码。
+def versionFile = rootProject.file('../version.json')
+if (!versionFile.exists()) {
+    throw new GradleException("缺少 version.json：请确认仓库根目录存在该文件后再执行打包")
+}
+def versionInfo = new groovy.json.JsonSlurper().parse(versionFile)
+def releaseVersionCode = (versionInfo.versionCode ?: 0) as Integer
+def releaseVersionName = (versionInfo.version ?: '') as String
+if (releaseVersionCode <= 0 || releaseVersionName.isEmpty()) {
+    throw new GradleException("version.json 必须包含正整数的 versionCode 与 version，当前：code=${releaseVersionCode}, name=${releaseVersionName}")
+}
 
 def keystorePath = System.getenv('ANDROID_KEYSTORE_FILE')
 def keystorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')

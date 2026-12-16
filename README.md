@@ -111,26 +111,52 @@ export ANDROID_KEYSTORE_FILE=/绝对路径/ririwei-release.jks
 export ANDROID_KEYSTORE_PASSWORD='...'
 export ANDROID_KEY_ALIAS=ririwei
 export ANDROID_KEY_PASSWORD='...'
-export VERSION_CODE=8 VERSION_NAME=0.5.0
+# versionName / versionCode 自动从仓库根目录 version.json 读取，不需要再设环境变量
+pnpm version:check
 
 cd android && ./gradlew assembleRelease
 # 产物：android/app/build/outputs/apk/release/app-release.apk
 # 验签：$ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs <apk>
 ```
 
-- 签名与版本号全部通过环境变量注入，仓库里没有任何密码；`*.jks` / `*.keystore` / `keystore.properties` / `keys/` 已进 `.gitignore`。也支持把 keystore 放在仓库外任意路径再用 `ANDROID_KEYSTORE_FILE` 指向它，密码只从环境变量读取。
-- `versionCode` 从证书更换后的首个正式包起不得低于 **5**（0.2.2 用的是 4）；CI 若继续用 `github.run_number`，需取 `max(run_number, 5)`，避免出现低于已发布值的包。
+- 签名信息通过环境变量注入，仓库里没有任何密码；`*.jks` / `*.keystore` / `keystore.properties` / `keys/` 已进 `.gitignore`。也支持把 keystore 放在仓库外任意路径再用 `ANDROID_KEYSTORE_FILE` 指向它，密码只从环境变量读取。
+- `versionName` / `versionCode` 只有一个来源：仓库根目录 `version.json`。Gradle 模板（`scripts/android/app.build.gradle`）直接读取它，CI 与本地完全一致；也不再读取 `VERSION_CODE` / `VERSION_NAME` 环境变量。
 - 证书更换的迁移前提：旧证书包与新包不能互相覆盖，用户需卸载一次并自行恢复备份，见上一节说明。
 - `android/app/build.gradle` 由 `scripts/android/app.build.gradle` 模板覆盖，R8 规则在 `scripts/android/proguard-rules.pro`：保留 Capacitor 反射入口（`@CapacitorPlugin`、`@PluginMethod`、`com.capacitorjs.**`）与 `MainActivity`，其余正常混淆压缩。
 - 缺签名变量时 `assembleRelease` 仍能产出 unsigned 包，不会让构建中断；CI 侧则直接跳过 release 步骤。
 
 ### 版本号规则
 
+`version.json` 是版本号的唯一来源：
+
+```json
+{
+  "version": "0.6.0",
+  "versionCode": 23,
+  "releasedVersionCodes": [4, 8, 15, 19, 21, 22]
+}
+```
+
 | 字段 | 规则 |
 | ---- | ---- |
-| `versionName` | 用户可见版本，`主.次.修订`：加功能动次版本号（0.1.0 → 0.2.0），只修问题动修订号（→ 0.2.1），数据或交互大改才动主版本。以 `package.json` 的 `version` 为准，同时同步 `src/constants/app.ts` 的 `APP_VERSION`。 |
-| `versionCode` | 系统安装用的单调递增整数，每次对外发布必须 +1，且不能复用已发布过的值（含小范围试装）。CI 用 `github.run_number` 自动递增；本地手动打包用 `VERSION_CODE` 显式指定。 |
-| 一致性 | 同一版本发布 Android 与 Web 时，`versionName` 保持同一个字符串；`versionCode` 只升不降，降级覆盖安装会被系统拒绝。 |
+| `version` | 用户可见版本，`主.次.修订`：加功能动次版本号（0.1.0 → 0.2.0），只修问题动修订号（→ 0.2.1），数据或交互大改才动主版本。必须与 `package.json` 的 `version`、`src/constants/app.ts` 的 `APP_VERSION` 完全一致。 |
+| `versionCode` | 系统安装用的单调递增整数。**每次对外发布必须上调，且严格大于 `releasedVersionCodes` 里的每一个值**；小范围试装用过的值也要记进 `releasedVersionCodes`，因为系统拒绝用更小的 code 覆盖安装。 |
+| `releasedVersionCodes` | 已经流出过的 versionCode 历史（含试用包）。发布新版本时把旧 code 追加进来，再上调 `versionCode`。 |
+| 一致性 | 同一版本发布 Android 与 Web 时，`versionName` 保持同一个字符串；`versionCode` 只升不降。 |
+
+发布流程：改 `version.json`（version 与 versionCode）→ 把旧 code 追加进 `releasedVersionCodes` → 同步 `package.json` 与 `APP_VERSION` → `pnpm version:check` → 提交。`pnpm build` 会先跑同一个校验脚本，CI 也走 `pnpm build`，所以不一致会直接红。
+
+历史对照（用于排查旧包）：
+
+| 版本 | versionCode | 来源 |
+| ---- | ----------- | ---- |
+| 0.2.2 | 4 | 旧机制 |
+| 0.2.3 | 15 | `github.run_number` |
+| 0.3.0 | 19 | `github.run_number` |
+| 0.4.0 | 21 | `github.run_number` |
+| 0.5.0 | 22 | `github.run_number` |
+| 0.5.0 试装包 | 8 | 本地 `VERSION_CODE` 覆盖（已废弃的机制） |
+| 0.6.0 | 23 | `version.json`（本轮统一起） |
 
 ### CI 自动出 release 包
 
@@ -149,7 +175,7 @@ cd android && ./gradlew assembleRelease
 base64 -w 0 /workspace/keys/ririwei-release.jks   # macOS 用 base64 -i 文件 -o - | tr -d '\n'
 ```
 
-- 四个 Secret 全部存在时：构建 `assembleRelease`（`VERSION_CODE=run_number`、`VERSION_NAME=package.json version`）→ `apksigner verify --print-certs` 打印证书 → 上传 `pet-habit-release-apk` 产物；打 tag 时同时附到 GitHub Release。
+- 四个 Secret 全部存在时：构建 `assembleRelease`（versionName / versionCode 从 `version.json` 读取）→ `apksigner verify --print-certs` 打印证书 → 上传 `pet-habit-release-apk` 产物；打 tag 时同时附到 GitHub Release。workflow 里注入的 `VERSION_CODE` / `VERSION_NAME` 环境变量已不再使用，Gradle 模板只认 `version.json`。
 - 缺任意一个时：打印 `::notice::` 说明缺哪几个、去哪配，release 相关步骤全部跳过，**job 仍然是绿色**，debug 包照常产出。
 - `cap add` 会重写 Android 工程，因此 CI 在构建前执行 `node scripts/patch-android-release.mjs` 恢复签名与 minify 配置；升级 Capacitor 大版本时记得对比 `scripts/android/app.build.gradle` 与新模板。
 

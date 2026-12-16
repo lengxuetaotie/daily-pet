@@ -411,3 +411,49 @@ export const STAGE_UP_COPY = {
   badge: '阶段解锁',
   subtitle: EMOTION_COPY.evolution,
 } as const
+
+/**
+ * 每月回顾：完整 4 屏 + 低活跃轻量卡。
+ * 轻量卡不出现完成率、中断次数、环比等打击性数字。
+ */
+export const REVIEW_COPY = {
+  title: '每月回顾',
+  slogan: '每天一小口，它慢慢长大',
+  entryHint: '每月 1 日 06:00 后首次打开自动出现一次；之后随时可回看',
+  saveImage: '保存分享图',
+  regenerate: '重新生成',
+  shareTitle: '分享这张月报',
+  shareHint: '分享图只包含天数、连续、喂养次数、宠物形态与勋章，不含习惯名称、时段与补签记录。',
+  petNameToggle: '在分享图上显示宠物名',
+  petNameOff: '默认隐藏',
+  skip: '跳过',
+  close: '关闭',
+  lightTitle: '这个月你来得少',
+  lightBody: '它没生气，毛还在。',
+  lightAction: '今天开始也不晚',
+  noData: '还没有可回顾的月份，先打几天卡吧。',
+  invalidMonth: '这个月份还没有月报。',
+  dayUnit: (days: number) => `${days} 天`,
+  feedUnit: (count: number) => `${count} 顿`,
+  percent: (rate: number) => `${Math.round(rate * 100)}%`,
+  improved: (name: string, delta: number) => `最有进步：${name}（+${Math.round(delta * 100)}%）`,
+  needsCare: (name: string, rate: number) => `最需要照顾：${name}（${Math.round(rate * 100)}%）`,
+  firstMonth: '这是第一个完整月，还没有上月可以对比。',
+  noImproved: '这个月没有明显进步的习惯，下个月再看。',
+  noNeedsCare: '每个习惯都还算稳，没有特别需要照顾的。',
+  peakHour: (range: string) => `最常在 ${range} 打卡`,
+  points: (earned: number, spent: number, balance: number) =>
+    `积分 +${earned} / -${spent} · 月末 ${balance}`,
+  stars: (earned: number, spent: number, balance: number) =>
+    `星星 +${earned} / -${spent} · 月末 ${balance}`,
+  intimacy: (delta: number) => `亲密度 ${delta >= 0 ? '+' : ''}${delta}`,
+  achievements: (count: number) => `本月解锁 ${count} 枚勋章`,
+  noAchievements: '这个月没解锁新勋章，旧的也都还在。',
+  /** 第 4 屏结尾：按情绪档位选语气，只有产品吐槽，不含用户数据 */
+  taglines: {
+    happy: '又是一整个月。它胖了，你也是（指打卡记录）。',
+    normal: '一个月过去了。它没跑，这事儿挺不容易。',
+    down: '这个月来得不算多。位置一直在，毛也没凉。',
+    sad: '好久没见。它把碗摆好了，没有怪你。',
+  } satisfies Record<Mood, string>,
+} as const

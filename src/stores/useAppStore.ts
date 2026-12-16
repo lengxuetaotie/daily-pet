@@ -16,6 +16,14 @@ import {
 import { resolveBackupStatus } from '@/domain/backup'
 import { toLocalDateKey, toLocalISODateTime } from '@/domain/calendar'
 import {
+  buildMonthlyReview,
+  listReviewMonths,
+  resolveAutoReviewMonth,
+  type FullMonthlyReview,
+  type MonthlyReview,
+} from '@/domain/monthlyReview'
+import { toShareCardData, type ShareCardData } from '@/domain/shareCard'
+import {
   settleCheckin,
   type CheckinSettlement,
   type CheckinSettlementResult,
@@ -194,6 +202,13 @@ export const useAppStore = defineStore('app', () => {
   const hasNewAchievements = computed(
     () => achievementSummary.value.unlocked > achievementSeenCount.value,
   )
+  /** 已经自动弹过月报的回顾月份；只做「本月不再自动出现」，不存月报数据 */
+  const reviewAutoShownMonth = ref<string | null>(null)
+  /** 数据页可回看的历史月份，最近在前 */
+  const reviewMonths = computed(() => {
+    if (!pet.value) return []
+    return listReviewMonths({ firstUseDate: pet.value.createdAt.slice(0, 10), today: today.value })
+  })
 
   const activeHabits = computed(() =>
     habits.value.filter((habit) => habit.archivedAt === null).sort((a, b) => a.order - b.order),
@@ -450,6 +465,8 @@ export const useAppStore = defineStore('app', () => {
       pet.value = snapshot.pet ?? (await createInitialPet(snapshot.settings))
       achievementSeenCount.value =
         (await appRepo.getMeta<number>(META_KEYS.achievementSeenCount)) ?? 0
+      reviewAutoShownMonth.value =
+        (await appRepo.getMeta<string>(META_KEYS.reviewAutoShownMonth)) ?? null
       ready.value = true
 
       await persistStageIfNeeded()
@@ -992,6 +1009,56 @@ export const useAppStore = defineStore('app', () => {
     return buildMonthHeatmap(monthKey, events.value)
   }
 
+  /** 月报：全部从事件流派生，不写事件、不新增存储 */
+  function getMonthlyReview(monthKey: string): MonthlyReview {
+    return buildMonthlyReview({
+      monthKey,
+      events: events.value,
+      habits: habits.value,
+      achievements: achievements.value,
+    })
+  }
+
+  /** 分享图白名单 DTO：只从月报里挑允许字段，宠物名默认不填 */
+  function getShareCardData(
+    review: FullMonthlyReview,
+    options: {
+      includePetName: boolean
+      tagline: string
+      product: string
+      slogan: string
+    },
+  ): ShareCardData {
+    return toShareCardData({
+      review,
+      badges: review.unlockedAchievements,
+      tagline: options.tagline,
+      product: options.product,
+      slogan: options.slogan,
+      includePetName: options.includePetName,
+      petName: pet.value?.name,
+    })
+  }
+
+  /**
+   * 月初自动回顾：1 日 06:00 后首次打开时返回上一个自然月，并立即记为已自动展示，
+   * 保证本月不再自动出现；返回 null 则不弹。
+   */
+  async function claimAutoReviewMonth(): Promise<string | null> {
+    if (!pet.value) return null
+    const month = resolveAutoReviewMonth({
+      today: today.value,
+      hour: now().getHours(),
+      createdAt: pet.value.createdAt,
+      shownMonth: reviewAutoShownMonth.value,
+    })
+    if (!month) return null
+
+    reviewAutoShownMonth.value = month
+    await appRepo.setMeta(META_KEYS.reviewAutoShownMonth, month)
+    return month
+  }
+
   return {
     pet,
     habits,
@@ -1044,5 +1111,9 @@ export const useAppStore = defineStore('app', () => {
     prepareImportText,
     applyImport,
     getMonthHeatmap,
+    getMonthlyReview,
+    getShareCardData,
+    claimAutoReviewMonth,
+    reviewMonths,
   }
 })
