@@ -160,6 +160,14 @@ export type AppEvent =
       skipped?: boolean
       createdAt: ISODateTime
     }
+  | {
+      id: string
+      kind: 'interaction'
+      date: LocalDate
+      /** 零经济价值的互动记录：只服务成就审计，不参与任何成长数值 */
+      action: 'rename' | 'stroke' | 'restock'
+      createdAt: ISODateTime
+    }
 
 export interface Settings {
   reminderEnabled: boolean

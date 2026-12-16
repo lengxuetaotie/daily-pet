@@ -111,7 +111,7 @@ export ANDROID_KEYSTORE_FILE=/绝对路径/ririwei-release.jks
 export ANDROID_KEYSTORE_PASSWORD='...'
 export ANDROID_KEY_ALIAS=ririwei
 export ANDROID_KEY_PASSWORD='...'
-export VERSION_CODE=7 VERSION_NAME=0.4.0
+export VERSION_CODE=8 VERSION_NAME=0.5.0
 
 cd android && ./gradlew assembleRelease
 # 产物：android/app/build/outputs/apk/release/app-release.apk

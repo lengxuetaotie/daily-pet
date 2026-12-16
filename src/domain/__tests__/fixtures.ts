@@ -174,3 +174,17 @@ export function makeStar(id: string, date: string, stars = 5): AppEvent {
     createdAt: `${date}T12:00:00+08:00`,
   }
 }
+
+export function makeInteraction(
+  id: string,
+  date: string,
+  action: 'rename' | 'stroke' | 'restock',
+): AppEvent {
+  return {
+    id,
+    kind: 'interaction',
+    date,
+    action,
+    createdAt: `${date}T12:00:00+08:00`,
+  }
+}

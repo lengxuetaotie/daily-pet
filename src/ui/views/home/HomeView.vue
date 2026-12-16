@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 
 import type { Habit } from '@/domain/types'
 import { HABIT_TEMPLATES, type HabitTemplate } from '@/config/onboarding'
+import { decorationHasEntrance } from '@/config/achievements'
 import { defaultHabitProgress } from '@/domain/habitProgress'
 import { diffDays, monthKeyOf } from '@/domain/calendar'
 import { FOODS } from '@/config/commerce'
@@ -57,6 +58,7 @@ const quickBusy = ref(false)
 const quickTemplates = HABIT_TEMPLATES
 
 const projection = computed(() => app.projection)
+const hasEntrance = computed(() => decorationHasEntrance(projection.value.equippedDecoration))
 const activeHabits = computed(() => app.activeHabits)
 const requiredCount = computed(() => projection.value.todayRequiredHabitIds.length)
 const completedCount = computed(() => {
@@ -400,6 +402,7 @@ async function handleCheck(habitId: string) {
         :mood="projection.mood"
         :stage-index="projection.stageIndex"
         :decoration="projection.equippedDecoration"
+        :entrance="hasEntrance"
         :effect="petEffect"
         size="sm"
       />

@@ -96,6 +96,15 @@ export const PET_DECOR_COLORS = {
   strawHatBand: '#D08A2F',
   charm: '#F2C14E',
   charmLine: '#D08A2F',
+  /** 成就限定装饰：复用暖米 / 围裙 / 金紫光环三组既有色 */
+  mat: '#F7E3C7',
+  matEdge: '#E3C39C',
+  matThread: '#D08A2F',
+  apron: '#FFF0DA',
+  apronStrap: '#D08A2F',
+  apronPocket: '#FFE3A6',
+  ring: '#F2C14E',
+  ringInner: '#7232DD',
 } as const
 
 /** 四阶段光晕阶梯：绿 → 蓝 → 橙 → 紫，只改色不改亮度 */

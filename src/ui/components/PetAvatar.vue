@@ -14,8 +14,10 @@ const props = withDefaults(
     decoration?: string | null
     /** 一次性动作：咀嚼 / 满足（由喂食动效触发，不参与规则） */
     effect?: 'none' | 'chew' | 'satisfied'
+    /** 传说装饰的专属入场动作 */
+    entrance?: boolean
   }>(),
-  { size: 'md', decoration: null, effect: 'none' },
+  { size: 'md', decoration: null, effect: 'none', entrance: false },
 )
 
 const classes = computed(() => [
@@ -56,6 +58,7 @@ const breathStyle = computed<Record<string, string>>(() => {
         :stage-index="stageIndex"
         :mood="mood"
         :decoration="decoration"
+        :entrance="entrance"
       />
     </span>
     <span v-if="stageIndex > 0" class="pet-avatar__badge">{{ stageIndex }}</span>

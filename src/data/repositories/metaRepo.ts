@@ -3,6 +3,8 @@ import { db, type AppDatabase } from '../db'
 export const META_KEYS = {
   maxStageReached: 'maxStageReached',
   deviceId: 'deviceId',
+  /** 已查看过的成就数量：只做红点已读状态，不是解锁事实来源 */
+  achievementSeenCount: 'achievementSeenCount',
 } as const
 
 export interface MetaRepository {

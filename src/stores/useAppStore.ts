@@ -6,6 +6,13 @@ import { META_KEYS } from '@/data/repositories/metaRepo'
 import { prepareImport, type ImportPlan, type ImportPlanResult } from '@/data/transfer/importPlan'
 import { snapshotFileName } from '@/data/transfer/serialize'
 import type { AllHabitsStatus } from '@/domain/allHabits'
+import {
+  achievementDecorationIds,
+  deriveAchievements,
+  summarizeAchievements,
+  type AchievementSummary,
+  type AchievementView,
+} from '@/domain/achievements'
 import { resolveBackupStatus } from '@/domain/backup'
 import { toLocalDateKey, toLocalISODateTime } from '@/domain/calendar'
 import {
@@ -69,9 +76,11 @@ import {
 } from '@/platform'
 
 import { DEFAULT_PET_NAME } from '@/constants/app'
+import { ALL_DECORATION_IDS } from '@/config/achievements'
 import {
   DECORATION_IDS,
   FEAST_GRANTS,
+  FOODS,
   INVENTORY_LIMIT,
   ONBOARDING_GRANT,
   PURCHASABLE_FOODS,
@@ -161,6 +170,29 @@ export const useAppStore = defineStore('app', () => {
       today: today.value,
       maxStageReached: maxStageReached.value,
     }),
+  )
+
+  /** 成就状态只由事件流派生：不写事件、不落库、重放结果完全一致 */
+  const achievements = computed<AchievementView[]>(() =>
+    deriveAchievements(events.value, {
+      habits: habits.value,
+      foodIds: FOODS.map((food) => food.id),
+      decorationIds: DECORATION_IDS,
+      inventoryLimit: INVENTORY_LIMIT,
+    }),
+  )
+  const achievementSummary = computed<AchievementSummary>(() =>
+    summarizeAchievements(achievements.value),
+  )
+  /** 成就限定装饰并入可佩戴列表：奖励是投影结果，不需要发放路径 */
+  const ownedDecorations = computed(() => {
+    const owned = new Set(projection.value.ownedDecorations)
+    for (const id of achievementDecorationIds(achievements.value)) owned.add(id)
+    return [...owned]
+  })
+  const achievementSeenCount = ref(0)
+  const hasNewAchievements = computed(
+    () => achievementSummary.value.unlocked > achievementSeenCount.value,
   )
 
   const activeHabits = computed(() =>
@@ -416,6 +448,8 @@ export const useAppStore = defineStore('app', () => {
       syncCreatedCursor(snapshot.events)
       maxStageReached.value = snapshot.maxStageReached
       pet.value = snapshot.pet ?? (await createInitialPet(snapshot.settings))
+      achievementSeenCount.value =
+        (await appRepo.getMeta<number>(META_KEYS.achievementSeenCount)) ?? 0
       ready.value = true
 
       await persistStageIfNeeded()
@@ -746,6 +780,17 @@ export const useAppStore = defineStore('app', () => {
       })
     }
 
+    // 一次补货只记一条互动，避免按购买行数重复计数
+    if (plan.servings > 0) {
+      await appendEvent({
+        id: createId(),
+        kind: 'interaction',
+        date: today.value,
+        action: 'restock',
+        createdAt: nextCreatedAt(),
+      })
+    }
+
     return plan
   }
 
@@ -777,8 +822,8 @@ export const useAppStore = defineStore('app', () => {
 
     const result = planDecorationEquip({
       decorationId,
-      owned: projection.value.ownedDecorations,
-      knownIds: DECORATION_IDS,
+      owned: ownedDecorations.value,
+      knownIds: ALL_DECORATION_IDS,
     })
     if (!result.ok) return result
 
@@ -805,10 +850,23 @@ export const useAppStore = defineStore('app', () => {
     return updateSettings({ backupPromptDismissedDate: today.value })
   }
 
-  async function updatePetName(name: string): Promise<boolean> {
+  /** 记录进入图鉴查看成就：只写已读数，不写解锁列表 */
+  async function markAchievementsSeen(): Promise<void> {
+    const unlocked = achievementSummary.value.unlocked
+    if (unlocked <= achievementSeenCount.value) return
+    achievementSeenCount.value = unlocked
+    await appRepo.setMeta(META_KEYS.achievementSeenCount, unlocked)
+  }
+
+  /**
+   * 改名：只改展示名，不碰任何数值。
+   * countAsRename=false 用于首次引导命名，避免把「第一次起名」算成改名成就。
+   */
+  async function updatePetName(name: string, options: { countAsRename?: boolean } = {}): Promise<boolean> {
     const trimmed = name.trim()
     if (!trimmed) return false
 
+    const changed = trimmed !== (pet.value?.name ?? settings.value.petName)
     const nextSettings: Settings = { ...settings.value, petName: trimmed }
     await appRepo.saveSettings(nextSettings)
     settings.value = nextSettings
@@ -818,7 +876,30 @@ export const useAppStore = defineStore('app', () => {
       await appRepo.savePet(nextPet)
       pet.value = nextPet
     }
+
+    if (changed && options.countAsRename !== false) {
+      refreshToday()
+      await appendEvent({
+        id: createId(),
+        kind: 'interaction',
+        date: today.value,
+        action: 'rename',
+        createdAt: nextCreatedAt(),
+      })
+    }
     return true
+  }
+
+  /** 摸一下宠物：零经济价值，只留一条可审计的互动记录 */
+  async function strokePet(): Promise<void> {
+    refreshToday()
+    await appendEvent({
+      id: createId(),
+      kind: 'interaction',
+      date: today.value,
+      action: 'stroke',
+      createdAt: nextCreatedAt(),
+    })
   }
 
   async function updateSettings(patch: Partial<Settings>): Promise<boolean> {
@@ -924,6 +1005,10 @@ export const useAppStore = defineStore('app', () => {
     reminderStatus,
     storagePersistence,
     projection,
+    achievements,
+    achievementSummary,
+    ownedDecorations,
+    hasNewAchievements,
     backupStatus,
     activeHabits,
     canCreateHabit,
@@ -951,6 +1036,8 @@ export const useAppStore = defineStore('app', () => {
     dismissBackupPrompt,
     makeup,
     updatePetName,
+    strokePet,
+    markAchievementsSeen,
     updateSettings,
     completeOnboarding,
     exportSnapshot,

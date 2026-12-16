@@ -52,7 +52,7 @@ async function goNext() {
       show(ONBOARDING_COPY.pet.nameRequired, 'error')
       return
     }
-    const ok = await app.updatePetName(trimmed)
+    const ok = await app.updatePetName(trimmed, { countAsRename: false })
     if (!ok) {
       show(ONBOARDING_COPY.pet.nameInvalid, 'error')
       return
@@ -155,7 +155,9 @@ async function skipOnboarding() {
   try {
     // 跳过时也保留已经填好的名字，避免用户白填
     const trimmed = petName.value.trim()
-    if (trimmed && trimmed !== app.pet?.name) await app.updatePetName(trimmed)
+    if (trimmed && trimmed !== app.pet?.name) {
+      await app.updatePetName(trimmed, { countAsRename: false })
+    }
     await app.completeOnboarding({ skipped: true })
     void router.replace(ROUTE_PATHS.home)
   } finally {

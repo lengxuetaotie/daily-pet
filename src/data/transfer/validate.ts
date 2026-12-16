@@ -9,6 +9,7 @@ import { isValidReminderTime, SCHEMA_VERSION } from '@/domain/settings'
 import type { Mood } from '@/domain/types'
 
 import { APP_NAME } from '@/constants/app'
+import { ACHIEVEMENT_DECORATION_IDS } from '@/config/achievements'
 import { DECORATION_IDS, FOODS, INVENTORY_LIMIT } from '@/config/commerce'
 import { MAKEUP_CONFIG } from '@/config/makeup'
 
@@ -37,6 +38,7 @@ const KNOWN_EVENT_KINDS = new Set([
   'decorationEquip',
   'habitProgress',
   'onboardingComplete',
+  'interaction',
 ])
 const MOODS = new Set<Mood>(['happy', 'normal', 'down', 'sad'])
 const GRANT_SOURCES = new Set(['onboarding', 'milestone', 'evolution'])
@@ -282,11 +284,17 @@ function validateEvents(value: unknown, habitIds: Set<string>, errors: string[])
       case 'decorationEquip': {
         const decorationId = event.decorationId
         if (decorationId === null) break
-        if (!isNonEmptyString(decorationId) || !DECORATION_IDS.includes(decorationId)) {
+        const isAchievementDecoration =
+          typeof decorationId === 'string' && ACHIEVEMENT_DECORATION_IDS.includes(decorationId)
+        if (
+          !isNonEmptyString(decorationId) ||
+          (!DECORATION_IDS.includes(decorationId) && !isAchievementDecoration)
+        ) {
           errors.push(`events[${index}] 引用了未知装饰`)
           break
         }
-        if (!ownedDecorations.has(decorationId)) {
+        // 成就限定装饰由事件流派生，不需要购买记录；商店装饰仍必须已拥有
+        if (!isAchievementDecoration && !ownedDecorations.has(decorationId)) {
           errors.push(`events[${index}] 佩戴了未拥有的装饰`)
         }
         break
@@ -347,6 +355,16 @@ function validateEvents(value: unknown, habitIds: Set<string>, errors: string[])
       case 'onboardingComplete': {
         if (event.skipped !== undefined && typeof event.skipped !== 'boolean') {
           errors.push(`events[${index}].skipped 非法`)
+        }
+        break
+      }
+      case 'interaction': {
+        if (
+          event.action !== 'rename' &&
+          event.action !== 'stroke' &&
+          event.action !== 'restock'
+        ) {
+          errors.push(`events[${index}].action 非法`)
         }
         break
       }

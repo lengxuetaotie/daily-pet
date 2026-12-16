@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 
 import type { Mood } from '@/domain/types'
+import { decorationArt } from '@/config/achievements'
 import PetEye from '@/ui/components/PetEye.vue'
 import {
   PET_CENTER_X,
@@ -51,8 +52,10 @@ const props = withDefaults(
     mood: Mood
     /** 当前佩戴的装饰 id，null 表示未佩戴 */
     decoration?: string | null
+    /** 传说装饰的专属入场动作：一次性播放，不接管指针 */
+    entrance?: boolean
   }>(),
-  { decoration: null },
+  { decoration: null, entrance: false },
 )
 
 const root = ref<SVGSVGElement | null>(null)
@@ -75,6 +78,7 @@ const gradientIds = computed(() => {
 })
 
 const stage = computed(() => resolvePetStage(props.stageIndex))
+const decoArt = computed(() => decorationArt(props.decoration))
 const moodLook = computed(() => PET_MOOD_LOOKS[props.mood])
 const poseCss = computed(() => petPoseCss(moodLook.value))
 const palette = computed(() => PET_MOOD_PALETTES[props.mood])
@@ -260,7 +264,7 @@ watch(large, (isLarge) => {
   <svg
     ref="root"
     class="pet-art"
-    :class="`pet-art--mood-${props.mood}`"
+    :class="[`pet-art--mood-${props.mood}`, { 'pet-art--entrance': props.entrance }]"
     :style="craftStyle"
     viewBox="0 0 120 120"
     role="presentation"
@@ -602,7 +606,7 @@ watch(large, (isLarge) => {
         </g>
 
         <!-- 装饰：同时只戴一件，纯外观 -->
-        <g v-if="props.decoration === 'scarf'" class="pet-art__deco">
+        <g v-if="decoArt === 'scarf'" class="pet-art__deco">
           <path
             :d="`M ${round(PET_CENTER_X - anchors.scarfHalfWidth)} ${anchors.scarfY} Q ${PET_CENTER_X} ${anchors.scarfY + 8} ${round(PET_CENTER_X + anchors.scarfHalfWidth)} ${anchors.scarfY}`"
             :stroke="PET_DECOR_COLORS.scarf"
@@ -622,7 +626,7 @@ watch(large, (isLarge) => {
           />
         </g>
 
-        <g v-else-if="props.decoration === 'straw-hat'" class="pet-art__deco">
+        <g v-else-if="decoArt === 'straw-hat'" class="pet-art__deco">
           <ellipse
             :cx="PET_CENTER_X"
             :cy="anchors.hatY"
@@ -642,7 +646,7 @@ watch(large, (isLarge) => {
           />
         </g>
 
-        <g v-else-if="props.decoration === 'star-charm'" class="pet-art__deco">
+        <g v-else-if="decoArt === 'star-charm'" class="pet-art__deco">
           <path
             :d="`M ${PET_CENTER_X} ${anchors.scarfY + 4} L ${PET_CENTER_X} ${anchors.charmY - 4}`"
             :stroke="PET_DECOR_COLORS.charmLine"
@@ -651,6 +655,113 @@ watch(large, (isLarge) => {
           <path
             :d="`M ${PET_CENTER_X} ${anchors.charmY - 5} l 2.2 4.6 5 .7 -3.6 3.5 .9 5 -4.5 -2.4 -4.5 2.4 .9 -5 -3.6 -3.5 5 -.7z`"
             :fill="PET_DECOR_COLORS.charm"
+          />
+        </g>
+
+        <!-- 史诗限定：小垫子（门口的小垫子 / 小红花 / 铭牌 / 菜单立牌共用工艺） -->
+        <g v-else-if="decoArt === 'mat'" class="pet-art__deco pet-art__deco--mat">
+          <ellipse
+            :cx="PET_CENTER_X"
+            cy="110"
+            :rx="round(stage.rx * 1.02)"
+            ry="5.4"
+            :fill="PET_DECOR_COLORS.mat"
+            :stroke="PET_DECOR_COLORS.matEdge"
+            stroke-width="1.2"
+          />
+          <path
+            :d="`M ${round(PET_CENTER_X - stage.rx * 0.7)} 110 Q ${PET_CENTER_X} 113 ${round(PET_CENTER_X + stage.rx * 0.7)} 110`"
+            :stroke="PET_DECOR_COLORS.matThread"
+            stroke-width="1"
+            fill="none"
+            opacity="0.55"
+          />
+          <circle
+            v-if="props.decoration === 'ach-flower'"
+            :cx="PET_CENTER_X"
+            cy="108.4"
+            r="2.6"
+            :fill="PET_DECOR_COLORS.charm"
+          />
+          <rect
+            v-else-if="props.decoration === 'ach-menu-stand'"
+            :x="PET_CENTER_X - 5"
+            y="104.6"
+            width="10"
+            height="7"
+            rx="1.4"
+            :fill="PET_DECOR_COLORS.strawHat"
+            :stroke="PET_DECOR_COLORS.matThread"
+            stroke-width="0.8"
+          />
+          <rect
+            v-else-if="props.decoration === 'ach-wardrobe-plate'"
+            :x="PET_CENTER_X - 6"
+            y="106"
+            width="12"
+            height="5"
+            rx="1.6"
+            :fill="PET_DECOR_COLORS.apron"
+            :stroke="PET_DECOR_COLORS.matThread"
+            stroke-width="0.8"
+          />
+        </g>
+
+        <!-- 史诗限定：围裙（饲养员围裙 / 导演椅共用工艺） -->
+        <g v-else-if="decoArt === 'apron'" class="pet-art__deco pet-art__deco--apron">
+          <path
+            :d="`M ${round(PET_CENTER_X - stage.rx * 0.58)} ${anchors.scarfY + 2} L ${round(PET_CENTER_X - stage.rx * 0.3)} ${anchors.scarfY + 8} L ${round(PET_CENTER_X + stage.rx * 0.3)} ${anchors.scarfY + 8} L ${round(PET_CENTER_X + stage.rx * 0.58)} ${anchors.scarfY + 2} L ${round(PET_CENTER_X + stage.rx * 0.5)} ${stage.cy + stage.ry * 0.82} Q ${PET_CENTER_X} ${stage.cy + stage.ry * 0.98} ${round(PET_CENTER_X - stage.rx * 0.5)} ${stage.cy + stage.ry * 0.82} Z`"
+            :fill="PET_DECOR_COLORS.apron"
+            :stroke="PET_DECOR_COLORS.apronStrap"
+            stroke-width="1"
+            opacity="0.95"
+          />
+          <rect
+            :x="round(PET_CENTER_X - stage.rx * 0.26)"
+            :y="round(stage.cy + stage.ry * 0.42)"
+            :width="round(stage.rx * 0.52)"
+            :height="round(stage.ry * 0.26)"
+            rx="2.4"
+            :fill="PET_DECOR_COLORS.apronPocket"
+            :stroke="PET_DECOR_COLORS.apronStrap"
+            stroke-width="0.8"
+          />
+        </g>
+
+        <!-- 传说限定：羁绊之环 + 专属入场动作 -->
+        <g
+          v-else-if="decoArt === 'ring'"
+          class="pet-art__deco pet-art__deco--ring"
+          :style="{ transformOrigin: `${PET_CENTER_X}px ${round(stage.cy)}px` }"
+        >
+          <ellipse
+            :cx="PET_CENTER_X"
+            :cy="round(stage.cy)"
+            :rx="round(stage.rx + 11)"
+            :ry="round(stage.ry + 9)"
+            fill="none"
+            :stroke="PET_DECOR_COLORS.ring"
+            stroke-width="2.2"
+            opacity="0.9"
+          />
+          <ellipse
+            :cx="PET_CENTER_X"
+            :cy="round(stage.cy)"
+            :rx="round(stage.rx + 15)"
+            :ry="round(stage.ry + 12.5)"
+            fill="none"
+            :stroke="PET_DECOR_COLORS.ringInner"
+            stroke-width="1"
+            stroke-dasharray="3 6"
+            opacity="0.45"
+          />
+          <path
+            :d="starPath(PET_CENTER_X - stage.rx - 10, stage.cy - stage.ry * 0.5, 2.8)"
+            :fill="PET_DECOR_COLORS.ring"
+          />
+          <path
+            :d="starPath(PET_CENTER_X + stage.rx + 10, stage.cy + stage.ry * 0.42, 2.2)"
+            :fill="PET_DECOR_COLORS.ring"
           />
         </g>
       </g>
@@ -880,6 +991,30 @@ watch(large, (isLarge) => {
   transform-origin: var(--pose-origin);
 }
 
+/* 传说专属入场：光环一次性展开 1200ms，只动 transform / opacity */
+.pet-art__deco--ring {
+  transform-box: view-box;
+}
+
+.pet-art--entrance .pet-art__deco--ring {
+  animation: pet-ring-entrance 1200ms cubic-bezier(0.22, 0.61, 0.36, 1) 1;
+}
+
+@keyframes pet-ring-entrance {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) rotate(-16deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.06) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pet-art__pose,
   .pet-art__tone {
@@ -894,7 +1029,8 @@ watch(large, (isLarge) => {
   .pet-art--chew .pet-art__ear-squash,
   .pet-art--chew .pet-art__tail-squash,
   .pet-art--chew .pet-art__shadow,
-  .pet-art--satisfied .pet-art__lift {
+  .pet-art--satisfied .pet-art__lift,
+  .pet-art--entrance .pet-art__deco--ring {
     animation: none;
   }
 }

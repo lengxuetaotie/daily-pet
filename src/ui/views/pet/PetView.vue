@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { ACHIEVEMENT_DECORATIONS, decorationHasEntrance, findAnyDecoration } from '@/config/achievements'
 import { DECORATIONS } from '@/config/commerce'
 import { resolveMoodCopy, PET_COPY } from '@/constants/copy'
 import { MOOD_LABELS, STAGE_LABELS } from '@/constants/score'
@@ -19,12 +20,16 @@ const router = useRouter()
 const projection = computed(() => app.projection)
 const petName = computed(() => app.pet?.name ?? app.settings.petName)
 
+const allDecorations = [...DECORATIONS, ...ACHIEVEMENT_DECORATIONS]
 const ownedDecorations = computed(() =>
-  DECORATIONS.filter((decoration) => projection.value.ownedDecorations.includes(decoration.id)),
+  allDecorations.filter((decoration) => app.ownedDecorations.includes(decoration.id)),
 )
-const equippedDecoration = computed(
-  () =>
-    DECORATIONS.find((decoration) => decoration.id === projection.value.equippedDecoration) ?? null,
+const equippedDecoration = computed(() =>
+  findAnyDecoration(projection.value.equippedDecoration),
+)
+const hasEntrance = computed(() => decorationHasEntrance(projection.value.equippedDecoration))
+const strokeCount = computed(
+  () => app.achievements.find((achievement) => achievement.id === 'I09')?.progress.current ?? 0,
 )
 const feastStock = computed(() => projection.value.inventoryQuantities.feast ?? 0)
 
@@ -98,6 +103,10 @@ function goShop() {
 function goCodex() {
   void router.push(ROUTE_PATHS.codex)
 }
+
+async function handleStroke() {
+  await app.strokePet()
+}
 </script>
 
 <template>
@@ -110,15 +119,19 @@ function goCodex() {
 
     <SectionCard :padded="false">
       <div class="pet-hero">
-        <PetAvatar
-          :mood="projection.mood"
-          :stage-index="projection.stageIndex"
-          :decoration="projection.equippedDecoration"
-          size="lg"
-        />
+        <button class="pet-hero__tap" type="button" aria-label="摸摸它" @click="handleStroke">
+          <PetAvatar
+            :mood="projection.mood"
+            :stage-index="projection.stageIndex"
+            :decoration="projection.equippedDecoration"
+            :entrance="hasEntrance"
+            size="lg"
+          />
+        </button>
         <div class="pet-hero__status">
           <span class="pet-hero__mood">{{ MOOD_LABELS[projection.mood] }}</span>
           <p class="pet-hero__hint">{{ moodHint }}</p>
+          <p class="pet-hero__stroke">点一下摸摸它 · 已摸 {{ strokeCount }} 次</p>
           <p v-if="equippedDecoration" class="pet-hero__deco">
             {{ PET_COPY.equipped(equippedDecoration.name) }}
           </p>
@@ -168,11 +181,12 @@ function goCodex() {
     <SectionCard :title="PET_COPY.codexTitle" :subtitle="PET_COPY.codexHint">
       <div class="shop-entry">
         <div class="shop-entry__main">
-          <span class="shop-entry__title">{{
-            PET_COPY.codexUnlocked(projection.reachedStageCount)
-          }}</span>
+          <span class="shop-entry__title">
+            {{ PET_COPY.codexUnlocked(projection.reachedStageCount) }}
+            <i v-if="app.hasNewAchievements" class="shop-entry__dot" />
+          </span>
           <span class="shop-entry__meta">
-            {{ PET_COPY.codexMeta(ownedDecorations.length, DECORATIONS.length, feastStock) }}
+            {{ PET_COPY.codexMeta(ownedDecorations.length, allDecorations.length, feastStock) }}
           </span>
         </div>
         <van-button size="small" round plain type="primary" @click="goCodex">
@@ -268,6 +282,24 @@ function goCodex() {
   gap: 6px;
 }
 
+.pet-hero__tap {
+  display: flex;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.pet-hero__tap:active {
+  transform: scale(0.98);
+}
+
+.pet-hero__stroke {
+  margin: 0;
+  color: #969799;
+  font-size: 11px;
+}
+
 .pet-hero__mood {
   font-size: 17px;
   font-weight: 700;
@@ -338,8 +370,18 @@ function goCodex() {
 }
 
 .shop-entry__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 15px;
   font-weight: 600;
+}
+
+.shop-entry__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ee0a24;
 }
 
 .shop-entry__meta {

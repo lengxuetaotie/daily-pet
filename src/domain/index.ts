@@ -1,3 +1,4 @@
+export * from './achievements'
 export * from './allHabits'
 export * from './appearance'
 export * from './calendar'

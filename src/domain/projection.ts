@@ -183,6 +183,9 @@ export function projectAppState(input: ProjectionInput): AppProjection {
       case 'onboardingComplete':
         // 首次引导完成标记：只影响是否再弹引导
         break
+      case 'interaction':
+        // 零经济互动记录：只服务成就审计，不参与任何成长数值
+        break
     }
   }
 

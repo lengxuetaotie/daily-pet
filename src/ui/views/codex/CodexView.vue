@@ -1,10 +1,17 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { ACHIEVEMENT_DECORATIONS } from '@/config/achievements'
 import { DECORATIONS, FEAST_GRANTS, findFood } from '@/config/commerce'
 import { STAGE_FORMS, STAGE_LABELS } from '@/constants/score'
 import { ROUTE_PATHS } from '@/constants/tabs'
+import {
+  ACHIEVEMENT_CATEGORY_LABELS,
+  ACHIEVEMENT_RARITY_LABELS,
+  type AchievementCategory,
+  type AchievementView,
+} from '@/domain/achievements'
 import { ECONOMY } from '@/domain/economy'
 import { useAppStore } from '@/stores/useAppStore'
 import PetAvatar from '@/ui/components/PetAvatar.vue'
@@ -21,6 +28,62 @@ const EQUIP_ERRORS: Record<string, string> = {
   not_owned: '还没有这个装饰，先去商城兑换',
 }
 
+const ACHIEVEMENT_FILTERS: { key: 'all' | AchievementCategory; label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 'streak', label: ACHIEVEMENT_CATEGORY_LABELS.streak },
+  { key: 'interaction', label: ACHIEVEMENT_CATEGORY_LABELS.interaction },
+  { key: 'collection', label: ACHIEVEMENT_CATEGORY_LABELS.collection },
+]
+
+const activeCategory = ref<'all' | AchievementCategory>('all')
+const detailVisible = ref(false)
+const detail = ref<AchievementView | null>(null)
+
+const achievementSummary = computed(() => app.achievementSummary)
+const achievementPercent = computed(() =>
+  achievementSummary.value.total === 0
+    ? 0
+    : Math.round((achievementSummary.value.unlocked / achievementSummary.value.total) * 100),
+)
+const visibleAchievements = computed(() =>
+  activeCategory.value === 'all'
+    ? app.achievements
+    : app.achievements.filter((achievement) => achievement.category === activeCategory.value),
+)
+
+const EVENT_LABELS: Record<string, string> = {
+  checkin: '打卡',
+  feed: '喂养',
+  foodGrant: '获得食物',
+  foodPurchase: '兑换食物',
+  makeup: '补签',
+  decorationPurchase: '兑换装饰',
+  decorationEquip: '更换装饰',
+  interaction: '互动',
+}
+
+function evidenceText(eventId: string): string {
+  const event = app.events.find((item) => item.id === eventId)
+  if (!event) return eventId
+  const label = EVENT_LABELS[event.kind] ?? event.kind
+  if (event.kind === 'interaction') return `${event.date} · 互动（${event.action}）`
+  return `${event.date} · ${label}`
+}
+
+function openAchievement(achievement: AchievementView) {
+  detail.value = achievement
+  detailVisible.value = true
+}
+
+function conditionText(achievement: AchievementView): string {
+  if (achievement.hidden && !achievement.unlocked) return '???'
+  return achievement.condition
+}
+
+onMounted(() => {
+  void app.markAchievementsSeen()
+})
+
 const stageCards = computed(() =>
   STAGE_FORMS.map((form, index) => ({
     ...form,
@@ -33,12 +96,13 @@ const stageCards = computed(() =>
   })),
 )
 
-const ownedSet = computed(() => new Set(projection.value.ownedDecorations))
+const ownedSet = computed(() => new Set(app.ownedDecorations))
 const decorationCards = computed(() =>
-  DECORATIONS.map((decoration) => ({
+  [...DECORATIONS, ...ACHIEVEMENT_DECORATIONS].map((decoration) => ({
     ...decoration,
     owned: ownedSet.value.has(decoration.id),
     equipped: projection.value.equippedDecoration === decoration.id,
+    exclusive: 'achievementId' in decoration,
   })),
 )
 
@@ -93,12 +157,67 @@ async function toggleEquip(decorationId: string) {
       <div class="codex-header__titles">
         <h1 class="codex-header__title">图鉴</h1>
         <p class="codex-header__subtitle">
-          阶段形态 {{ collectedStages }}/4 · 装饰
-          {{ projection.ownedDecorations.length }}/{{ DECORATIONS.length }} · 特别料理
-          {{ feastGrants.total }}
+          已解锁 {{ achievementSummary.unlocked }}/{{ achievementSummary.total }} · 阶段形态
+          {{ collectedStages }}/4 · 装饰
+          {{ app.ownedDecorations.length }}/{{ DECORATIONS.length + ACHIEVEMENT_DECORATIONS.length }}
         </p>
       </div>
     </header>
+
+    <SectionCard
+      title="成就"
+      :subtitle="`已解锁 ${achievementSummary.unlocked} / ${achievementSummary.total}`"
+    >
+      <div class="ach-progress">
+        <van-progress
+          :percentage="achievementPercent"
+          stroke-width="6"
+          :show-pivot="false"
+          color="#07c160"
+          track-color="#eef0f2"
+        />
+        <span class="ach-progress__text">{{ achievementSummary.unlocked }}/{{ achievementSummary.total }}</span>
+      </div>
+
+      <div class="ach-filters" role="tablist" aria-label="成就分类">
+        <button
+          v-for="filter in ACHIEVEMENT_FILTERS"
+          :key="filter.key"
+          type="button"
+          class="ach-filter"
+          :class="{ 'ach-filter--active': activeCategory === filter.key }"
+          role="tab"
+          :aria-selected="activeCategory === filter.key"
+          @click="activeCategory = filter.key"
+        >
+          {{ filter.label }}
+        </button>
+      </div>
+
+      <ul class="ach-grid">
+        <li
+          v-for="achievement in visibleAchievements"
+          :key="achievement.id"
+          class="ach-card"
+          :class="[`ach-card--${achievement.rarity}`, { 'ach-card--locked': !achievement.unlocked }]"
+          @click="openAchievement(achievement)"
+        >
+          <span class="ach-badge" :class="[`ach-badge--${achievement.rarity}`, { 'ach-badge--locked': !achievement.unlocked }]">
+            <van-icon :name="achievement.unlocked ? 'medal' : 'medal-o'" />
+          </span>
+          <p class="ach-name">
+            {{ achievement.hidden && !achievement.unlocked ? '???' : achievement.name }}
+          </p>
+          <p class="ach-rarity">{{ ACHIEVEMENT_RARITY_LABELS[achievement.rarity] }}</p>
+          <p class="ach-condition">{{ conditionText(achievement) }}</p>
+          <p v-if="!achievement.unlocked" class="ach-progress-text">
+            {{ achievement.progress.current }} / {{ achievement.progress.target }}
+          </p>
+        </li>
+      </ul>
+
+      <p class="ach-note">成就只做记录，不发放积分、星星或料理；达成即生效，没有领取按钮。</p>
+    </SectionCard>
 
     <SectionCard title="阶段形态" subtitle="3 / 10 / 30 / 100 天解锁，只换外观不改数值">
       <ul class="stage-grid">
@@ -137,6 +256,7 @@ async function toggleEquip(decorationId: string) {
               {{ decoration.name }}
               <span v-if="decoration.equipped" class="codex-deco__tag">佩戴中</span>
               <span v-else-if="decoration.owned" class="codex-deco__tag codex-deco__tag--plain">已拥有</span>
+              <span v-else-if="decoration.exclusive" class="codex-deco__tag codex-deco__tag--plain">成就限定</span>
             </p>
             <p class="codex-deco__desc">{{ decoration.description }}</p>
           </div>
@@ -151,9 +271,17 @@ async function toggleEquip(decorationId: string) {
             >
               {{ decoration.equipped ? '摘下' : '佩戴' }}
             </van-button>
-            <van-button v-else size="small" round plain type="warning" @click="goShop">
+            <van-button
+              v-else-if="!decoration.exclusive"
+              size="small"
+              round
+              plain
+              type="warning"
+              @click="goShop"
+            >
               {{ decoration.costStars }} 星
             </van-button>
+            <span v-else class="codex-deco__locked">未解锁</span>
           </div>
         </li>
       </ul>
@@ -186,6 +314,60 @@ async function toggleEquip(decorationId: string) {
     </SectionCard>
 
     <p class="codex-footer">图鉴只做收集展示；形态与装饰都不会影响天数、亲密度、积分和阶段。</p>
+
+    <van-popup v-model:show="detailVisible" position="bottom" round safe-area-inset-bottom>
+      <div v-if="detail" class="ach-detail">
+        <div class="ach-detail__head">
+          <span class="ach-badge" :class="[`ach-badge--${detail.rarity}`]">
+            <van-icon :name="detail.unlocked ? 'medal' : 'medal-o'" />
+          </span>
+          <div>
+            <h2 class="ach-detail__title">
+              {{ detail.hidden && !detail.unlocked ? '???' : detail.name }}
+            </h2>
+            <p class="ach-detail__meta">
+              {{ ACHIEVEMENT_RARITY_LABELS[detail.rarity] }} ·
+              {{ ACHIEVEMENT_CATEGORY_LABELS[detail.category] }} · {{ detail.rewardLabel }}
+            </p>
+          </div>
+        </div>
+
+        <p class="ach-detail__condition">条件：{{ conditionText(detail) }}</p>
+
+        <div class="ach-progress">
+          <van-progress
+            :percentage="Math.round((detail.progress.current / detail.progress.target) * 100)"
+            stroke-width="6"
+            :show-pivot="false"
+            color="#07c160"
+            track-color="#eef0f2"
+          />
+          <span class="ach-progress__text">
+            {{ detail.progress.current }} / {{ detail.progress.target }}
+          </span>
+        </div>
+
+        <p class="ach-detail__time">
+          {{
+            detail.unlocked && detail.unlockedAt
+              ? `达成时间：${detail.unlockedAt.slice(0, 10)}`
+              : '还没达成，继续就好。'
+          }}
+        </p>
+
+        <div v-if="detail.unlocked && detail.evidence.length > 0" class="ach-evidence">
+          <p class="ach-evidence__title">你是怎么拿到的</p>
+          <ul class="ach-evidence__list">
+            <li v-for="eventId in detail.evidence" :key="eventId">
+              {{ evidenceText(eventId) }}
+            </li>
+          </ul>
+        </div>
+
+        <p class="ach-detail__note">奖励为限定展示内容，达成即生效，无需领取。</p>
+        <van-button block round plain @click="detailVisible = false">知道了</van-button>
+      </div>
+    </van-popup>
   </section>
 </template>
 
@@ -449,5 +631,211 @@ async function toggleEquip(decorationId: string) {
   font-size: 11px;
   line-height: 1.6;
   text-align: center;
+}
+
+.ach-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ach-progress :deep(.van-progress) {
+  flex: 1;
+}
+
+.ach-progress__text {
+  flex: none;
+  color: #646566;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ach-filters {
+  display: flex;
+  gap: 8px;
+  margin: 14px 0 12px;
+}
+
+.ach-filter {
+  padding: 5px 12px;
+  border: 1px solid #ebedf0;
+  border-radius: 999px;
+  background: #fff;
+  color: #646566;
+  font-size: 12px;
+}
+
+.ach-filter--active {
+  border-color: rgba(7, 193, 96, 0.35);
+  background: #eef8f2;
+  color: #07a854;
+  font-weight: 600;
+}
+
+.ach-grid {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+}
+
+.ach-card {
+  display: flex;
+  min-height: 132px;
+  padding: 10px 8px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border-radius: 14px;
+  background: #fafcfb;
+  text-align: center;
+}
+
+.ach-card--locked {
+  background: #f7f8fa;
+}
+
+.ach-badge {
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #eef8f2;
+  color: #07c160;
+  font-size: 22px;
+}
+
+.ach-badge--rare {
+  background: #eef5fe;
+  color: #1989fa;
+}
+
+.ach-badge--epic {
+  background: #fff3ec;
+  color: #ff976a;
+}
+
+.ach-badge--legendary {
+  background: #f3ecff;
+  box-shadow: 0 0 0 1px rgba(242, 193, 78, 0.55);
+  color: #7232dd;
+}
+
+.ach-badge--locked {
+  background: #ebedf0;
+  box-shadow: none;
+  color: #c8c9cc;
+}
+
+.ach-name {
+  margin: 2px 0 0;
+  color: #323233;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ach-card--locked .ach-name {
+  color: #969799;
+}
+
+.ach-rarity {
+  margin: 0;
+  color: #969799;
+  font-size: 10px;
+}
+
+.ach-condition {
+  margin: 0;
+  color: #969799;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.ach-progress-text {
+  margin: 0;
+  color: #c8c9cc;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ach-note {
+  margin: 12px 0 0;
+  color: #969799;
+  font-size: 10px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.codex-deco__locked {
+  color: #969799;
+  font-size: 11px;
+}
+
+.ach-detail {
+  padding: 20px 20px calc(16px + env(safe-area-inset-bottom));
+}
+
+.ach-detail__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ach-detail__title {
+  margin: 0;
+  font-size: 18px;
+}
+
+.ach-detail__meta {
+  margin: 4px 0 0;
+  color: #969799;
+  font-size: 11px;
+}
+
+.ach-detail__condition {
+  margin: 14px 0 10px;
+  color: #646566;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ach-detail__time {
+  margin: 10px 0 0;
+  color: #646566;
+  font-size: 12px;
+}
+
+.ach-evidence {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f7f8fa;
+}
+
+.ach-evidence__title {
+  margin: 0 0 6px;
+  color: #323233;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ach-evidence__list {
+  margin: 0;
+  padding-left: 16px;
+  color: #646566;
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+.ach-detail__note {
+  margin: 16px 0 12px;
+  color: #969799;
+  font-size: 11px;
+  line-height: 1.6;
 }
 </style>

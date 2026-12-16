@@ -203,6 +203,36 @@ describe('useAppStore', () => {
     expect(reopened.projection.inventoryTotal).toBe(0)
   })
 
+  it('改名 / 抚摸只写互动事件并推进成就，不发任何资源', async () => {
+    const store = freshStore()
+    await store.init()
+    const before = {
+      balance: store.projection.balance,
+      stars: store.projection.stars,
+      intimacy: store.projection.intimacy,
+    }
+
+    for (const name of ['团子', '糯米团', '小糯米']) {
+      expect(await store.updatePetName(name)).toBe(true)
+    }
+    for (let index = 0; index < 30; index += 1) await store.strokePet()
+
+    const interactions = store.events.filter((event) => event.kind === 'interaction')
+    expect(interactions).toHaveLength(33)
+    expect(interactions.filter((event) => event.kind === 'interaction' && event.action === 'rename')).toHaveLength(3)
+    expect(store.projection.balance).toBe(before.balance)
+    expect(store.projection.stars).toBe(before.stars)
+    expect(store.projection.intimacy).toBe(before.intimacy)
+
+    const byId = new Map(store.achievements.map((achievement) => [achievement.id, achievement]))
+    expect(byId.get('I08')?.unlocked).toBe(true)
+    expect(byId.get('I09')?.unlocked).toBe(true)
+    expect(store.hasNewAchievements).toBe(true)
+
+    await store.markAchievementsSeen()
+    expect(store.hasNewAchievements).toBe(false)
+  })
+
   it('库存为 0 时只提示一次补货，拒绝后当天不再打扰', async () => {
     clockAt(10)
     const store = freshStore()

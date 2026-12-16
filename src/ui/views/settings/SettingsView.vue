@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import {
   BACKUP_COPY,
@@ -10,6 +11,7 @@ import {
 } from '@/constants/copy'
 import type { Habit } from '@/domain/types'
 import { APP_VERSION } from '@/constants/app'
+import { ROUTE_PATHS } from '@/constants/tabs'
 import { useAppStore, type ImportPlan } from '@/stores/useAppStore'
 import HabitEditorPopup, { type HabitDraft } from '@/ui/components/HabitEditorPopup.vue'
 import SectionCard from '@/ui/components/SectionCard.vue'
@@ -17,6 +19,7 @@ import { useFeedback } from '@/ui/composables/useFeedback'
 import { pickTextFile, saveTextFile } from '@/platform'
 
 const app = useAppStore()
+const router = useRouter()
 const { show } = useFeedback()
 
 const petNameDraft = ref('')
@@ -224,6 +227,10 @@ const lastExportLabel = computed(() => {
 
 const backupNote = computed(() => describeBackupReminder(app.backupStatus))
 
+function goCodex() {
+  void router.push(ROUTE_PATHS.codex)
+}
+
 </script>
 
 <template>
@@ -242,6 +249,19 @@ const backupNote = computed(() => describeBackupReminder(app.backupStatus))
         @click="openNameDialog"
       />
       <van-cell title="当前阶段" :value="`${app.projection.reachedStageCount} / 4 已解锁`" />
+      <van-cell
+        title="勋章墙"
+        :value="`${app.achievementSummary.unlocked} / ${app.achievementSummary.total}`"
+        is-link
+        @click="goCodex"
+      >
+        <template #icon>
+          <span class="settings-medal">
+            <van-icon name="medal-o" />
+            <i v-if="app.hasNewAchievements" class="settings-medal__dot" />
+          </span>
+        </template>
+      </van-cell>
     </van-cell-group>
 
     <SectionCard
@@ -432,6 +452,25 @@ const backupNote = computed(() => describeBackupReminder(app.backupStatus))
 <style scoped>
 .settings-group {
   margin-bottom: 14px;
+}
+
+.settings-medal {
+  position: relative;
+  display: inline-flex;
+  margin-right: 8px;
+  align-items: center;
+  color: #07a854;
+  font-size: 17px;
+}
+
+.settings-medal__dot {
+  position: absolute;
+  top: -1px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ee0a24;
 }
 
 .settings-note {
