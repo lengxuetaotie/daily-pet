@@ -1,6 +1,6 @@
 {
   "name": "pet-habit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "手机端本地打卡养成 App（Vue3 + Vant4 + Capacitor 7）",

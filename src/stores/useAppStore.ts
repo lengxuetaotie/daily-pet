@@ -5,6 +5,7 @@ import { appRepo } from '@/data/repositories/appRepo'
 import { META_KEYS } from '@/data/repositories/metaRepo'
 import { prepareImport, type ImportPlan, type ImportPlanResult } from '@/data/transfer/importPlan'
 import { snapshotFileName } from '@/data/transfer/serialize'
+import type { AllHabitsStatus } from '@/domain/allHabits'
 import { resolveBackupStatus } from '@/domain/backup'
 import { toLocalDateKey, toLocalISODateTime } from '@/domain/calendar'
 import {
@@ -98,6 +99,30 @@ export type HabitMutationResult =
 export interface ExportResult {
   filename: string
   content: string
+}
+
+/** 一键完成时被跳过的习惯；原因会写进提示，不静默吞掉 */
+export interface BulkCheckinSkip {
+  habitId: string
+  name: string
+  reason: 'weekly_goal_met' | 'already_checked' | 'blocked'
+}
+
+export interface BulkCheckinResult {
+  ok: boolean
+  /** busy = 上一次点击还在写库；nothing_pending = 今天已经没有待办 */
+  reason: 'busy' | 'nothing_pending' | null
+  /** 今天被完整完成的习惯（含被补满次数的计数型） */
+  completedHabitIds: string[]
+  /** 计数型习惯补满过程中额外写入的次数 */
+  filledProgress: { habitId: string; name: string; steps: number }[]
+  skipped: BulkCheckinSkip[]
+  /** 本次新增积分（= 今日总分 - 操作前总分） */
+  delta: number
+  /** 操作后的今日总分 */
+  total: number
+  allHabits: AllHabitsStatus | null
+  stageUp: boolean
 }
 
 /** 导入后的完整性核对：重新投影的结果要与导入预览一致 */
@@ -534,6 +559,91 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
+   * 一键完成今天所有待办：逐条复用 checkin 的原有结算路径，
+   * 计数型习惯按次补满（每次仍写 habitProgress），周目标已达标的不在待办列表里。
+   * 不直接写事件、不绕过积分校验。
+   */
+  async function completeAllToday(): Promise<BulkCheckinResult> {
+    if (pendingHabitId.value) return emptyBulkResult('busy')
+    refreshToday()
+
+    const beforeStage = projection.value.reachedStageCount
+    const beforePoints = projection.value.todayPoints
+    const completedToday = new Set(projection.value.todayCompletedHabitIds)
+    const pendingHabits = projection.value.todayRequiredHabitIds
+      .filter((habitId) => !completedToday.has(habitId))
+      .map((habitId) => habits.value.find((habit) => habit.id === habitId))
+      .filter((habit): habit is Habit => habit !== undefined)
+
+    if (pendingHabits.length === 0) return emptyBulkResult('nothing_pending')
+
+    const completedHabitIds: string[] = []
+    const filledProgress: { habitId: string; name: string; steps: number }[] = []
+    const skipped: BulkCheckinSkip[] = []
+    let delta = 0
+    let total = beforePoints
+    let allHabits: AllHabitsStatus = projection.value.todayAllHabits
+
+    for (const habit of pendingHabits) {
+      let steps = 0
+      // 计数型最多补 target 次；这里留足余量，正常不会被触发
+      for (let guard = 0; guard < 64; guard += 1) {
+        const result = await checkin(habit.id)
+        if (!result.ok) {
+          skipped.push({
+            habitId: habit.id,
+            name: habit.name,
+            reason:
+              result.reason === 'weekly_goal_met'
+                ? 'weekly_goal_met'
+                : result.reason === 'already_checked'
+                  ? 'already_checked'
+                  : 'blocked',
+          })
+          break
+        }
+
+        delta += result.settlement.delta
+        total = result.settlement.breakdown.total
+        allHabits = result.settlement.allHabits
+
+        if (result.settlement.habitProgress.completedToday) {
+          completedHabitIds.push(habit.id)
+          if (steps > 0) filledProgress.push({ habitId: habit.id, name: habit.name, steps })
+          break
+        }
+        steps += 1
+      }
+    }
+
+    return {
+      ok: true,
+      reason: null,
+      completedHabitIds,
+      filledProgress,
+      skipped,
+      delta,
+      total,
+      allHabits,
+      stageUp: projection.value.reachedStageCount > beforeStage,
+    }
+  }
+
+  function emptyBulkResult(reason: 'busy' | 'nothing_pending'): BulkCheckinResult {
+    return {
+      ok: false,
+      reason,
+      completedHabitIds: [],
+      filledProgress: [],
+      skipped: [],
+      delta: 0,
+      total: projection.value.todayPoints,
+      allHabits: projection.value.todayAllHabits,
+      stageUp: false,
+    }
+  }
+
+  /**
    * 补签：优先用补签卡，其次积分；只增加累计天数，不写 checkin、不计连续。
    * 每月额度按被补日期所在月计算，卡片与积分共用。
    */
@@ -831,6 +941,7 @@ export const useAppStore = defineStore('app', () => {
     updateHabit,
     archiveHabit,
     checkin,
+    completeAllToday,
     feed,
     buyFood,
     restock,

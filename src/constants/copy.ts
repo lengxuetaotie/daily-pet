@@ -59,12 +59,19 @@ const CHECKIN_BASE = '打卡成功。它假装不在乎，其实尾巴摇得挺�
 /** 打卡 / 喂养 / 补货的即时反馈 */
 export const FEEDBACK_COPY = {
   checkin: CHECKIN_BASE,
-  checkinPoints: (delta: number, total: number) => `${CHECKIN_BASE} +${delta} 分，今日共 ${total} 分。`,
+  checkinPoints: (delta: number, total: number) =>
+    `${CHECKIN_BASE} +${delta} 分，今日共 ${total} 分。`,
   checkinAll: (delta: number, total: number) =>
     `全勤。它假装不在乎，其实尾巴摇得挺快。+${delta} 分，今日共 ${total} 分。`,
   checkinSettled: (total: number) => `${CHECKIN_BASE} 今日 ${total} 分已结算。`,
   countProgress: (current: number, target: number) =>
     `记下第 ${current} 次，共 ${target} 次。它假装没在数，其实一直数着呢。`,
+  bulkDone: (completed: number, filled: number, delta: number, total: number) =>
+    `一键收工：完成 ${completed} 个习惯${filled > 0 ? `（其中 ${filled} 个计数习惯帮你补满）` : ''}，+${delta} 分，今日共 ${total} 分。`,
+  bulkSkipped: (count: number) => `有 ${count} 个本周目标已达标，今天放过它们。`,
+  bulkPartial: (count: number) => `另有 ${count} 个没搞定，稍后再点一次。`,
+  bulkNothing: '今天已经没有待办了，它已经开始打盹。',
+  bulkBusy: '上一笔还没记完，等它咽下去再点。',
   feed: (times: number, foodName: string, intimacy: number) =>
     `吃完了。它还想要，但它不说，它就这么看着你。（${foodName} ×${times}，亲密度 +${intimacy}）`,
   feedFull: '今天吃够了。它舔了舔嘴，假装没有很满足。',
@@ -144,14 +151,19 @@ export const HOME_COPY = {
   pointsChip: (balance: number, intimacy: number) => `可用积分 ${balance} · 亲密度 ${intimacy}`,
   makeupSectionTitle: '漏卡补救',
   makeupSectionHint: (count: number) => `最近有 ${count} 天没有打卡记录`,
-  makeupBanner:
-    '补签只增加累计天数，不计入连续，也不改变亲密度。',
+  makeupBanner: '补签只增加累计天数，不计入连续，也不改变亲密度。',
   makeupMeta: (cards: number, left: number) => `补签卡 ${cards} 张 · 本月还可补 ${left} 天`,
   makeupAction: '去补签',
   createHabit: '添加习惯',
   createFirstHabit: '创建第一个习惯',
   emptyHabits: '还没有习惯，先创建 1 个开始打卡',
+  emptyTitle: '今天还没有可打卡的习惯',
+  emptyHint: '先建 1 个，20 秒就能收工。它已经在旁边等很久了。',
+  emptyQuickTitle: '点一个直接开工',
+  emptyCustom: '自己填一个',
   feedLink: '进入商城',
+  bulkAction: (count: number) => `一键收工（还剩 ${count} 件）`,
+  bulkRunning: '正在挨个收尾…',
 } as const
 
 export const MAKEUP_ERROR_COPY: Record<string, string> = {
@@ -188,7 +200,11 @@ export const ONBOARDING_COPY = {
     title: `欢迎来到${APP_TITLE}`,
     text: `完成今天的习惯，攒下积分与亲密度，${DEFAULT_PET_NAME}会慢慢长大。`,
     heroName: DEFAULT_PET_NAME,
-    bullets: ['不追求一次做完，先从一个习惯开始。', '打卡每天结算一次，20 秒就能完成。', '数据只存在本机，可随时导出备份。'],
+    bullets: [
+      '不追求一次做完，先从一个习惯开始。',
+      '打卡每天结算一次，20 秒就能完成。',
+      '数据只存在本机，可随时导出备份。',
+    ],
     cta: '开始设置',
   },
   pet: {
@@ -325,8 +341,7 @@ export const BACKUP_COPY = {
   importError: '这次没导入成，原有数据没有受影响。',
   importVerified: (days: number, intimacy: number, stageCount: number) =>
     `导入完成，数据已重新算过：累计 ${days} 天 · 亲密度 ${intimacy} · 阶段 ${stageCount}/4。`,
-  importMismatch:
-    '导入完成了，但有几项统计和预览对不上。数据已经在本机，可以再导入一次这份文件。',
+  importMismatch: '导入完成了，但有几项统计和预览对不上。数据已经在本机，可以再导入一次这份文件。',
 } as const
 
 /** 按提醒档位选一句话：正常档不出现任何提示，避免变成催命 */
@@ -348,7 +363,8 @@ export function describeBackupReminder(status: {
 }
 
 export const PET_COPY = {
-  eyebrow: '养成',  stageLocked: (label: string) => `阶段 1 · ${label}（未解锁）`,
+  eyebrow: '养成',
+  stageLocked: (label: string) => `阶段 1 · ${label}（未解锁）`,
   stage: (index: number, label: string) => `阶段 ${index + 1} · ${label}`,
   lastCheckin: (date: string) => `最后打卡：${date}`,
   noCheckin: '还没有打卡记录',
@@ -377,6 +393,17 @@ export const PET_COPY = {
   ownedTitle: '已拥有装饰',
   ownedEmpty: '还没有装饰，商城里有 3 个基础款，只花星星不影响成长。',
   equippedTag: '佩戴中',
+  forecastLabel: '进化预测',
+  forecastBasis: (dayRate: string, intimacyRate: string, sampledDays: number) =>
+    `按最近 ${sampledDays} 天数据：平均每天 +${dayRate} 天 / +${intimacyRate} 亲密度`,
+  forecastBottleneck: (bottleneck: 'days' | 'intimacy' | 'both') =>
+    bottleneck === 'days' ? '累计天数' : bottleneck === 'intimacy' ? '亲密度' : '两项门槛',
+  forecastEta: (days: number, bottleneck: string, remaining: number) =>
+    `照这个节奏，约 ${days} 天后进化；更慢的是${bottleneck}，还差 ${remaining}。`,
+  forecastReady: '双门槛都够了——它假装淡定，其实已经在等你点开。',
+  forecastStalled: '最近一周几乎没动，估算不出来；先随便打一次卡，它就有数了。',
+  forecastMaxed: '四个形态全解锁了，它已经开始思考人生。',
+  forecastUnknown: '再攒两天数据就能估算，它说它不着急（其实很急）。',
 } as const
 
 /** 进阶仪式：光效期间只出现极短的两行字 */

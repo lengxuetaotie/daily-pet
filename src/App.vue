@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { APP_TITLE } from '@/constants/app'
 import { ROUTE_PATHS } from '@/constants/tabs'
 import { onReminderTap } from '@/platform'
 import { useBootstrapStore } from '@/stores/useBootstrap'
@@ -59,7 +60,18 @@ useDayWatcher(() => {
           <van-empty :description="bootstrap.error" image-size="70" />
           <van-button type="primary" round @click="bootstrap.init()">重试</van-button>
         </template>
-        <van-loading v-else size="24" vertical>正在加载本机数据…</van-loading>
+        <div v-else class="app-loading__skeleton" aria-live="polite">
+          <header class="app-loading__header">
+            <p class="app-loading__eyebrow">今日</p>
+            <h1 class="app-loading__title">{{ APP_TITLE }}</h1>
+            <p class="app-loading__hint">正在把今天的习惯和糯米一起抱出来…</p>
+          </header>
+          <div class="app-loading__hero shimmer" />
+          <div class="app-loading__rows">
+            <span v-for="row in 3" :key="row" class="app-loading__row shimmer" />
+          </div>
+          <p class="app-loading__note">数据只在本机读取，通常一秒内就好。</p>
+        </div>
       </div>
       <RouterView v-else />
     </main>
@@ -67,3 +79,80 @@ useDayWatcher(() => {
     <AppFeedback />
   </div>
 </template>
+
+<style scoped>
+.app-loading {
+  padding: max(18px, env(safe-area-inset-top)) 16px 24px;
+}
+
+.app-loading__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.app-loading__eyebrow {
+  margin: 0;
+  color: #969799;
+  font-size: 12px;
+  letter-spacing: 0.6px;
+}
+
+.app-loading__title {
+  margin: 4px 0 0;
+  color: #1f2329;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.app-loading__hint {
+  margin: 6px 0 0;
+  color: #646566;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.app-loading__hero {
+  height: 96px;
+  border-radius: 18px;
+}
+
+.app-loading__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.app-loading__row {
+  height: 56px;
+  border-radius: 14px;
+}
+
+.app-loading__note {
+  margin: 4px 0 0;
+  color: #c8c9cc;
+  font-size: 11px;
+  text-align: center;
+}
+
+.shimmer {
+  background: linear-gradient(100deg, #f2f3f5 30%, #fafafa 50%, #f2f3f5 70%);
+  background-size: 200% 100%;
+  animation: app-loading-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes app-loading-shimmer {
+  0% {
+    background-position: 160% 0;
+  }
+  100% {
+    background-position: -60% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+  }
+}
+</style>

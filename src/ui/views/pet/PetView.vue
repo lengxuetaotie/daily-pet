@@ -7,6 +7,7 @@ import { resolveMoodCopy, PET_COPY } from '@/constants/copy'
 import { MOOD_LABELS, STAGE_LABELS } from '@/constants/score'
 import { ROUTE_PATHS } from '@/constants/tabs'
 import { diffDays } from '@/domain/calendar'
+import { forecastStageGrowth } from '@/domain/growthForecast'
 import { useAppStore } from '@/stores/useAppStore'
 import PetAvatar from '@/ui/components/PetAvatar.vue'
 import SectionCard from '@/ui/components/SectionCard.vue'
@@ -22,7 +23,8 @@ const ownedDecorations = computed(() =>
   DECORATIONS.filter((decoration) => projection.value.ownedDecorations.includes(decoration.id)),
 )
 const equippedDecoration = computed(
-  () => DECORATIONS.find((decoration) => decoration.id === projection.value.equippedDecoration) ?? null,
+  () =>
+    DECORATIONS.find((decoration) => decoration.id === projection.value.equippedDecoration) ?? null,
 )
 const feastStock = computed(() => projection.value.inventoryQuantities.feast ?? 0)
 
@@ -48,6 +50,46 @@ const moodHint = computed(() => {
     gap: last ? diffDays(last, app.today) : null,
   })
 })
+
+function formatRate(value: number): string {
+  if (!Number.isFinite(value)) return '0'
+  return Number.isInteger(value) ? String(value) : value.toFixed(1)
+}
+
+/** 进化预测：按最近 7 天实际节奏取更慢的门槛，口径见 growthForecast.ts */
+const forecast = computed(() =>
+  forecastStageGrowth({
+    events: app.events,
+    today: app.today,
+    progress: projection.value.stageProgress,
+  }),
+)
+
+const forecastText = computed(() => {
+  const value = forecast.value
+  if (value.maxed) return PET_COPY.forecastMaxed
+  if (value.etaDays === 0) return PET_COPY.forecastReady
+  if (value.etaDays === null) {
+    return value.sampledDays === 0 ? PET_COPY.forecastUnknown : PET_COPY.forecastStalled
+  }
+  const bottleneck =
+    value.bottleneck === 'days' || value.bottleneck === 'intimacy' ? value.bottleneck : 'both'
+  return PET_COPY.forecastEta(
+    value.etaDays,
+    PET_COPY.forecastBottleneck(bottleneck),
+    value.bottleneckRemaining,
+  )
+})
+
+const forecastBasis = computed(() =>
+  forecast.value.sampledDays > 0
+    ? PET_COPY.forecastBasis(
+        formatRate(forecast.value.daysPerDay),
+        formatRate(forecast.value.intimacyPerDay),
+        forecast.value.sampledDays,
+      )
+    : '',
+)
 
 function goShop() {
   void router.push(ROUTE_PATHS.shop)
@@ -100,6 +142,12 @@ function goCodex() {
     </div>
 
     <SectionCard :title="PET_COPY.growthTitle" :subtitle="PET_COPY.growthHint">
+      <div class="growth-forecast">
+        <span class="growth-forecast__label">{{ PET_COPY.forecastLabel }}</span>
+        <p class="growth-forecast__text">{{ forecastText }}</p>
+        <p v-if="forecastBasis" class="growth-forecast__basis">{{ forecastBasis }}</p>
+      </div>
+
       <StageProgress
         :total-days="projection.totalCheckinDays"
         :intimacy="projection.intimacy"
@@ -120,7 +168,9 @@ function goCodex() {
     <SectionCard :title="PET_COPY.codexTitle" :subtitle="PET_COPY.codexHint">
       <div class="shop-entry">
         <div class="shop-entry__main">
-          <span class="shop-entry__title">{{ PET_COPY.codexUnlocked(projection.reachedStageCount) }}</span>
+          <span class="shop-entry__title">{{
+            PET_COPY.codexUnlocked(projection.reachedStageCount)
+          }}</span>
           <span class="shop-entry__meta">
             {{ PET_COPY.codexMeta(ownedDecorations.length, DECORATIONS.length, feastStock) }}
           </span>
@@ -174,6 +224,34 @@ function goCodex() {
 </template>
 
 <style scoped>
+.growth-forecast {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f0fbf5, #f7fcfa);
+}
+
+.growth-forecast__label {
+  color: #07a854;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.growth-forecast__text {
+  margin: 6px 0 0;
+  color: #323233;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.growth-forecast__basis {
+  margin: 4px 0 0;
+  color: #969799;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
 .pet-hero {
   display: flex;
   flex-direction: column;

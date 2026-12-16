@@ -445,8 +445,12 @@ describe('useAppStore', () => {
     }
 
     expect(store.projection.longestStreak).toBe(7)
-    expect(store.events.filter((event) => event.kind === 'star' && event.reason === 'stageUp')).toHaveLength(1)
-    expect(store.events.filter((event) => event.kind === 'star' && event.reason === 'streak7')).toHaveLength(1)
+    expect(
+      store.events.filter((event) => event.kind === 'star' && event.reason === 'stageUp'),
+    ).toHaveLength(1)
+    expect(
+      store.events.filter((event) => event.kind === 'star' && event.reason === 'streak7'),
+    ).toHaveLength(1)
     expect(store.projection.stars).toBe(7)
 
     // 再打卡一天，不会重复发放里程碑星星
@@ -717,5 +721,158 @@ describe('useAppStore', () => {
     const reopened = freshStore()
     await reopened.init()
     expect(reopened.settings.lastExportAt).toMatch(/^2026-12-31T09:00:00/)
+  })
+})
+
+describe('useAppStore 一键完成今日待办', () => {
+  beforeEach(async () => {
+    await db.delete()
+    await db.open()
+    setActivePinia(createPinia())
+    clockAt(16)
+  })
+
+  afterEach(async () => {
+    resetClock()
+    await db.delete()
+  })
+
+  it('每日 + 计数 + 周目标混排：各自走原结算路径，计数型按次补满', async () => {
+    const store = freshStore()
+    await store.init()
+
+    const daily = await store.addHabit({ name: '早睡', icon: 'clock-o', color: '#07c160' })
+    const count = await store.addHabit({
+      name: '喝水',
+      icon: 'smile-o',
+      color: '#1989fa',
+      type: 'count',
+      target: 3,
+    })
+    const weekly = await store.addHabit({
+      name: '运动',
+      icon: 'fire-o',
+      color: '#ee0a24',
+      type: 'weekly',
+      target: 2,
+    })
+    if (!daily.ok || !count.ok || !weekly.ok) throw new Error('习惯创建失败')
+
+    const result = await store.completeAllToday()
+
+    expect(result.ok).toBe(true)
+    expect(result.completedHabitIds.sort()).toEqual(
+      [daily.habit.id, count.habit.id, weekly.habit.id].sort(),
+    )
+    // 计数型没有被跳过：写入了 2 条 habitProgress 后才完成
+    expect(result.filledProgress).toEqual([{ habitId: count.habit.id, name: '喝水', steps: 2 }])
+    expect(store.events.filter((event) => event.kind === 'habitProgress')).toHaveLength(2)
+    expect(store.events.filter((event) => event.kind === 'checkin')).toHaveLength(3)
+    // 积分与原有结算一致：增量 = 今日总分，没有绕过校验
+    expect(result.delta).toBe(store.projection.todayPoints)
+    expect(result.total).toBe(store.projection.todayPoints)
+    expect(store.projection.todayCompletedHabitIds.sort()).toEqual(
+      [daily.habit.id, count.habit.id, weekly.habit.id].sort(),
+    )
+
+    // 再点一次：没有待办，不写任何事件
+    const second = await store.completeAllToday()
+    expect(second.reason).toBe('nothing_pending')
+    expect(second.delta).toBe(0)
+    expect(store.projection.todayPoints).toBe(result.total)
+  })
+
+  it('周目标本周已达标的不进入待办，也不会被一键跳过', async () => {
+    const store = freshStore()
+    await store.init()
+
+    const daily = await store.addHabit({ name: '早睡', icon: 'clock-o', color: '#07c160' })
+    const weekly = await store.addHabit({
+      name: '运动',
+      icon: 'fire-o',
+      color: '#ee0a24',
+      type: 'weekly',
+      target: 2,
+    })
+    if (!daily.ok || !weekly.ok) throw new Error('习惯创建失败')
+
+    // 本周一、周二已完成 2 次，今天（周三）不再计入待办
+    await appRepo.appendEvent({
+      id: 'manual-14',
+      kind: 'checkin',
+      date: '2026-12-14',
+      habitId: weekly.habit.id,
+      intimacy: 20,
+      balance: 20,
+      createdAt: '2026-12-14T09:00:00+08:00',
+      source: 'manual',
+    })
+    await appRepo.appendEvent({
+      id: 'manual-15',
+      kind: 'checkin',
+      date: '2026-12-15',
+      habitId: weekly.habit.id,
+      intimacy: 20,
+      balance: 20,
+      createdAt: '2026-12-15T09:00:00+08:00',
+      source: 'manual',
+    })
+
+    const reloaded = freshStore()
+    await reloaded.init()
+
+    expect(reloaded.projection.todayRequiredHabitIds).toEqual([daily.habit.id])
+    const result = await reloaded.completeAllToday()
+
+    expect(result.ok).toBe(true)
+    expect(result.completedHabitIds).toEqual([daily.habit.id])
+    expect(result.skipped).toEqual([])
+    expect(reloaded.projection.todayCompletedHabitIds).toEqual([daily.habit.id])
+  })
+
+  it('计数型已有部分进度时只补差额，不重复计分', async () => {
+    const store = freshStore()
+    await store.init()
+
+    const count = await store.addHabit({
+      name: '喝水',
+      icon: 'smile-o',
+      color: '#1989fa',
+      type: 'count',
+      target: 3,
+    })
+    if (!count.ok) throw new Error('习惯创建失败')
+
+    await store.checkin(count.habit.id)
+    expect(store.projection.habitProgressById[count.habit.id]?.current).toBe(1)
+
+    const result = await store.completeAllToday()
+
+    expect(result.filledProgress).toEqual([{ habitId: count.habit.id, name: '喝水', steps: 1 }])
+    expect(store.projection.habitProgressById[count.habit.id]?.current).toBe(3)
+    expect(store.projection.todayCompletedHabitIds).toEqual([count.habit.id])
+    // 1 次手动进度 + 1 次一键进度 + 1 次完成结算
+    expect(store.events.filter((event) => event.kind === 'habitProgress')).toHaveLength(2)
+    expect(store.events.filter((event) => event.kind === 'checkin')).toHaveLength(1)
+  })
+
+  it('先手动打完一部分再一键收工，只补剩下的习惯', async () => {
+    const store = freshStore()
+    await store.init()
+
+    const daily = await store.addHabit({ name: '早睡', icon: 'clock-o', color: '#07c160' })
+    const read = await store.addHabit({ name: '读书', icon: 'bookmark-o', color: '#ff976a' })
+    if (!daily.ok || !read.ok) throw new Error('习惯创建失败')
+
+    await store.checkin(daily.habit.id)
+    const pointsAfterOne = store.projection.todayPoints
+
+    const result = await store.completeAllToday()
+
+    expect(result.completedHabitIds).toEqual([read.habit.id])
+    expect(result.delta).toBe(store.projection.todayPoints - pointsAfterOne)
+    expect(store.projection.todayCompletedHabitIds.sort()).toEqual(
+      [daily.habit.id, read.habit.id].sort(),
+    )
   })
 })

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import type { Habit } from '@/domain/types'
+import { HABIT_TEMPLATES, type HabitTemplate } from '@/config/onboarding'
 import { defaultHabitProgress } from '@/domain/habitProgress'
 import { diffDays, monthKeyOf } from '@/domain/calendar'
 import { FOODS } from '@/config/commerce'
@@ -33,7 +34,12 @@ import StageUpFx from '@/ui/components/effects/StageUpFx.vue'
 import { useFeedback } from '@/ui/composables/useFeedback'
 import { useReducedMotion } from '@/ui/composables/useReducedMotion'
 import { useTodayLabel } from '@/ui/composables/useToday'
-import { buildFeedFx, buildScoreFx, type FeedFxParticle, type ScoreFxLine } from '@/ui/effects/feedback'
+import {
+  buildFeedFx,
+  buildScoreFx,
+  type FeedFxParticle,
+  type ScoreFxLine,
+} from '@/ui/effects/feedback'
 import { haptic } from '@/platform'
 import type { ScoreBreakdownItem } from '@/domain/economy'
 import { MOOD_LABELS, SCORE_ITEM_LABELS, STAGE_LABELS } from '@/constants/score'
@@ -46,6 +52,9 @@ const { show } = useFeedback()
 
 const editorVisible = ref(false)
 const editingHabit = ref<Habit | null>(null)
+const bulkRunning = ref(false)
+const quickBusy = ref(false)
+const quickTemplates = HABIT_TEMPLATES
 
 const projection = computed(() => app.projection)
 const activeHabits = computed(() => app.activeHabits)
@@ -56,13 +65,13 @@ const completedCount = computed(() => {
 })
 const restedCount = computed(
   () =>
-    activeHabits.value.filter((habit) => !projection.value.habitProgressById[habit.id]?.requiredToday)
-      .length,
+    activeHabits.value.filter(
+      (habit) => !projection.value.habitProgressById[habit.id]?.requiredToday,
+    ).length,
 )
+const pendingCheckinCount = computed(() => Math.max(0, requiredCount.value - completedCount.value))
 const progressLabel = computed(() =>
-  requiredCount.value === 0
-    ? HOME_COPY.noTodo
-    : `${completedCount.value} / ${requiredCount.value}`,
+  requiredCount.value === 0 ? HOME_COPY.noTodo : `${completedCount.value} / ${requiredCount.value}`,
 )
 const petName = computed(() => app.pet?.name ?? app.settings.petName)
 const subtitle = computed(() => HOME_COPY.subtitle(petName.value))
@@ -169,9 +178,7 @@ const feedButtonLabel = computed(() => {
     ? FEEDBACK_COPY.feedButtonOne(feeding.value.nextFood.name)
     : FEEDBACK_COPY.feedButtonGeneric
 })
-const restockDismissedToday = computed(
-  () => app.settings.restockPromptDismissedDate === app.today,
-)
+const restockDismissedToday = computed(() => app.settings.restockPromptDismissedDate === app.today)
 
 /** 备份提醒：没到档位时完全不出现，到了也只是一条可关掉的轻提示 */
 const backupReminder = computed(() =>
@@ -268,6 +275,66 @@ async function handleSubmit(draft: HabitDraft) {
   editorVisible.value = false
   show(editingHabit.value ? HABIT_FEEDBACK_COPY.updated : HABIT_FEEDBACK_COPY.added)
   editingHabit.value = null
+}
+
+/** 一键收工：逐条复用原有结算路径，计数型补满次数，周目标已达标的不在待办里 */
+async function handleCompleteAll() {
+  if (bulkRunning.value) return
+  bulkRunning.value = true
+  try {
+    const result = await app.completeAllToday()
+    if (!result.ok) {
+      show(result.reason === 'busy' ? FEEDBACK_COPY.bulkBusy : FEEDBACK_COPY.bulkNothing, 'info')
+      return
+    }
+
+    const done = FEEDBACK_COPY.bulkDone(
+      result.completedHabitIds.length,
+      result.filledProgress.length,
+      result.delta,
+      result.total,
+    )
+    const weeklySkipped = result.skipped.filter((item) => item.reason === 'weekly_goal_met').length
+    const otherSkipped = result.skipped.length - weeklySkipped
+    const notes: string[] = []
+    if (weeklySkipped > 0) notes.push(FEEDBACK_COPY.bulkSkipped(weeklySkipped))
+    if (otherSkipped > 0) notes.push(FEEDBACK_COPY.bulkPartial(otherSkipped))
+    const message = [done, ...notes].join(' ')
+
+    playScoreFx(projection.value.todayBreakdown.items, result.delta)
+    void haptic(result.stageUp || result.delta > 0 ? 'medium' : 'light')
+    if (result.stageUp) playStageUp()
+    show(result.stageUp ? `${EMOTION_COPY.evolution}${message}` : message)
+  } finally {
+    bulkRunning.value = false
+  }
+}
+
+/** 空态快捷模板：点一下直接建好，少一步表单 */
+async function quickAdd(template: HabitTemplate) {
+  if (quickBusy.value) return
+  quickBusy.value = true
+  try {
+    const result = await app.addHabit({
+      name: template.name,
+      icon: template.icon,
+      color: template.color,
+      type: template.type,
+      target: template.target,
+    })
+    if (!result.ok) {
+      show(
+        result.reason === 'limit_reached'
+          ? HABIT_ERROR_COPY.limit_reached
+          : HABIT_ERROR_COPY.invalid_target,
+        'error',
+      )
+      return
+    }
+    show(HABIT_FEEDBACK_COPY.added)
+  } finally {
+    quickBusy.value = false
+  }
 }
 
 async function handleCheck(habitId: string) {
@@ -397,6 +464,19 @@ async function handleCheck(habitId: string) {
           @check="handleCheck"
         />
 
+        <van-button
+          v-if="pendingCheckinCount > 0"
+          class="bulk-button"
+          type="primary"
+          round
+          block
+          icon="passed"
+          :loading="bulkRunning"
+          @click="handleCompleteAll"
+        >
+          {{ bulkRunning ? HOME_COPY.bulkRunning : HOME_COPY.bulkAction(pendingCheckinCount) }}
+        </van-button>
+
         <p v-if="restedCount > 0" class="habit-rested-hint">
           {{ HOME_COPY.restedHint(restedCount) }}
         </p>
@@ -417,9 +497,25 @@ async function handleCheck(habitId: string) {
       </template>
 
       <div v-else class="habit-empty">
-        <van-empty :description="HOME_COPY.emptyHabits" image-size="70" />
-        <van-button type="primary" round icon="plus" @click="openCreate">
-          {{ HOME_COPY.createFirstHabit }}
+        <p class="habit-empty__title">{{ HOME_COPY.emptyTitle }}</p>
+        <p class="habit-empty__hint">{{ HOME_COPY.emptyHint }}</p>
+        <p class="habit-empty__quick">{{ HOME_COPY.emptyQuickTitle }}</p>
+        <div class="habit-empty__grid">
+          <button
+            v-for="template in quickTemplates"
+            :key="template.id"
+            class="habit-empty__chip"
+            type="button"
+            :disabled="quickBusy"
+            @click="quickAdd(template)"
+          >
+            <van-icon :name="template.icon" size="16" />
+            <span class="habit-empty__chip-name">{{ template.name }}</span>
+            <span class="habit-empty__chip-hint">{{ template.hint }}</span>
+          </button>
+        </div>
+        <van-button plain round icon="plus" @click="openCreate">
+          {{ HOME_COPY.emptyCustom }}
         </van-button>
       </div>
     </SectionCard>
@@ -615,6 +711,11 @@ async function handleCheck(habitId: string) {
   font-weight: 600;
 }
 
+.bulk-button {
+  margin-top: 14px;
+  font-weight: 600;
+}
+
 .habit-actions {
   display: flex;
   justify-content: center;
@@ -637,12 +738,65 @@ async function handleCheck(habitId: string) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding-bottom: 8px;
+  gap: 6px;
+  padding: 6px 0 8px;
+  text-align: center;
 }
 
-.habit-empty :deep(.van-empty) {
-  padding: 12px 0;
+.habit-empty__title {
+  margin: 0;
+  color: #323233;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.habit-empty__hint {
+  max-width: 260px;
+  margin: 0;
+  color: #969799;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.habit-empty__quick {
+  margin: 10px 0 2px;
+  color: #646566;
+  font-size: 12px;
+}
+
+.habit-empty__grid {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.habit-empty__chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #ebedf0;
+  border-radius: 12px;
+  background: #fbfcfd;
+  color: #323233;
+  text-align: left;
+}
+
+.habit-empty__chip:disabled {
+  opacity: 0.5;
+}
+
+.habit-empty__chip-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.habit-empty__chip-hint {
+  margin-left: auto;
+  color: #969799;
+  font-size: 11px;
 }
 
 .feed-stock {
