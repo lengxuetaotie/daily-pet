@@ -219,10 +219,19 @@ describe('材质不变量与过曝红线（三只角色）', () => {
       ...birds().map((frame) => ({ role: 'bird', index: frame.index, stage: toStageLook(frame) })),
       ...snakes().map((frame) => ({ role: 'snake', index: frame.index, stage: toStageLook(frame) })),
     ]
+    // 团子基线只算一次（16 组），角色 48 组：网格合成较重，给这条用例单独放宽超时
+    const baselines = new Map<string, number>()
+    for (const stageIndex of STAGES) {
+      for (const mood of MOODS) {
+        baselines.set(
+          `${stageIndex}-${mood}`,
+          petMaterialPixelStats(stageIndex, mood, PET_MATERIAL).whiteNearRatio,
+        )
+      }
+    }
     for (const item of frames) {
       for (const mood of MOODS) {
         const stats = petMaterialPixelStats(item.index, mood, PET_MATERIAL, item.stage)
-        const baseline = petMaterialPixelStats(item.index, mood, PET_MATERIAL)
         expect(
           stats.brightRatio,
           `${item.role} stage ${item.index} ${mood} bright`,
@@ -231,10 +240,10 @@ describe('材质不变量与过曝红线（三只角色）', () => {
         expect(
           stats.whiteNearRatio,
           `${item.role} stage ${item.index} ${mood} min-channel`,
-        ).toBeLessThanOrEqual(baseline.whiteNearRatio + 0.01)
+        ).toBeLessThanOrEqual((baselines.get(`${item.index}-${mood}`) ?? 0) + 0.01)
       }
     }
-  })
+  }, 30_000)
 })
 
 describe('48px 灰阶剪影两两可辨', () => {
