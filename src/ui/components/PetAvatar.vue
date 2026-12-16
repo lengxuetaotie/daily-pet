@@ -3,6 +3,7 @@ import { computed } from 'vue'
 
 import type { Mood } from '@/domain/types'
 import PetStageArt from '@/ui/components/PetStageArt.vue'
+import { PET_CRAFT } from '@/ui/theme/tokens'
 
 const props = withDefaults(
   defineProps<{
@@ -23,6 +24,21 @@ const classes = computed(() => [
   `pet-avatar--stage-${Math.min(Math.max(props.stageIndex, 0), 3)}`,
   props.effect !== 'none' ? `pet-avatar--${props.effect}` : '',
 ])
+
+/** 一次性动作由 PetStageArt 的分层 keyframes 承接，这里只传 class（不整只缩放） */
+const artClasses = computed(() => (props.effect !== 'none' ? `pet-art--${props.effect}` : ''))
+
+/** 呼吸是唯一主时钟：3600ms，幅度按心情系数收敛（down .6 / sad .4） */
+const breathStyle = computed<Record<string, string>>(() => {
+  const breath = PET_CRAFT.motion.breath
+  const factor = PET_CRAFT.face[props.mood].breath
+  return {
+    '--breath-period': `${breath.period}ms`,
+    '--breath-x': `${breath.scaleX * factor}`,
+    '--breath-y': `${breath.scaleY * factor}`,
+    '--breath-lift': `${breath.translateY * factor}px`,
+  }
+})
 </script>
 
 <template>
@@ -33,9 +49,10 @@ const classes = computed(() => [
     :aria-label="`宠物外观状态：${mood}${decoration ? '，已佩戴装饰' : ''}`"
   >
     <span class="pet-avatar__aura" />
-    <span class="pet-avatar__breath">
+    <span class="pet-avatar__breath" :style="breathStyle">
       <PetStageArt
         class="pet-avatar__art"
+        :class="artClasses"
         :stage-index="stageIndex"
         :mood="mood"
         :decoration="decoration"
@@ -80,39 +97,14 @@ const classes = computed(() => [
   height: 92%;
   align-items: center;
   justify-content: center;
-  animation: pet-breathe 3.4s ease-in-out infinite;
+  transform-origin: 50% 92%;
+  animation: pet-breathe var(--breath-period, 3600ms) ease-in-out infinite;
 }
 
 .pet-avatar__art {
   position: relative;
   width: 100%;
   height: 100%;
-  transition:
-    transform 0.6s cubic-bezier(0.22, 0.61, 0.36, 1),
-    opacity 0.6s ease;
-}
-
-/* 心情切换：蔫下去 / 恢复都走 transform + opacity */
-.pet-avatar--down .pet-avatar__art {
-  opacity: 0.94;
-  transform: translate3d(0, 2px, 0) scale(0.97);
-}
-
-.pet-avatar--sad .pet-avatar__art {
-  opacity: 0.88;
-  transform: translate3d(0, 3px, 0) scale(0.93);
-}
-
-/* 喂食动作：咀嚼与满足都是一次性 transform 动画，不阻塞点击
-   咀嚼 480ms 只播一轮，接满足回弹 900ms，与 HomeView 的 480 / 1500ms 切换对齐 */
-.pet-avatar--chew .pet-avatar__art {
-  animation: pet-chew 0.48s ease-in-out 1;
-  will-change: transform;
-}
-
-.pet-avatar--satisfied .pet-avatar__art {
-  animation: pet-satisfied 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) 1;
-  will-change: transform;
 }
 
 .pet-avatar--satisfied .pet-avatar__aura {
@@ -120,38 +112,16 @@ const classes = computed(() => [
   animation: pet-aura 0.9s ease-out 1;
 }
 
+/* 呼吸曲线：吸气短（45%）+ 停顿（5%）、呼气长，不做正圆正弦 */
 @keyframes pet-breathe {
   0%,
   100% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1, 1);
   }
+  45%,
   50% {
-    transform: translate3d(0, -3%, 0) scale(1.02);
-  }
-}
-
-@keyframes pet-chew {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.06, 0.94);
-  }
-}
-
-@keyframes pet-satisfied {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  35% {
-    transform: translate3d(0, -4%, 0) scale(1.03);
-  }
-  70% {
-    transform: translate3d(0, 0, 0) scale(1.01);
-  }
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, var(--breath-lift, -1px), 0)
+      scale(calc(1 + var(--breath-x, -0.011)), calc(1 + var(--breath-y, 0.022)));
   }
 }
 
@@ -210,13 +180,10 @@ const classes = computed(() => [
 
 @media (prefers-reduced-motion: reduce) {
   .pet-avatar__breath,
-  .pet-avatar--chew .pet-avatar__art,
-  .pet-avatar--satisfied .pet-avatar__art,
   .pet-avatar--satisfied .pet-avatar__aura {
     animation: none;
   }
 
-  .pet-avatar__art,
   .pet-avatar__aura {
     transition: none;
   }

@@ -36,10 +36,46 @@ describe('PetStageArt 渲染', () => {
     for (const html of htmls) {
       expect(html.toLowerCase()).not.toContain('7cc7f7')
       expect(html).not.toContain('grayscale')
+      expect(html).not.toContain('saturate')
     }
-    // sad 上弯闭眼 + 0.38 饱和；down 半闭眼有高光
-    expect(htmls[3]).toContain('saturate(0.38)')
-    expect(htmls[2]).toContain('saturate(0.62)')
+    // 心情降饱和走调色板档位 + 双层淡入，权重写进 style 变量
+    expect(htmls[3]).toContain('--tone-opacity:0.9')
+    expect(htmls[2]).toContain('--tone-opacity:0.72')
+    expect(htmls[1]).toContain('--tone-opacity:0')
+  })
+
+  it('动画层不带 filter，滤镜只出现在静态噪点 pattern', async () => {
+    const html = await render('normal', 3)
+    const styleAttrs = [...html.matchAll(/style="([^"]*)"/g)].map((match) => match[1] ?? '')
+    for (const style of styleAttrs) {
+      expect(style).not.toContain('filter')
+    }
+    // 单只宠物只有 1 个 feTurbulence，且位于 pattern 内
+    expect(html.match(/<feTurbulence/g)).toHaveLength(1)
+    expect(html).toContain('id="pet-grain-pattern"')
+    expect(html).toContain('pet-art__grain')
+  })
+
+  it('阶段 3–4 的烘焙毛刺只在 ≥88px 渲染，扇贝边与边缘光全档都有', async () => {
+    const stage1 = await render('normal', 0)
+    const stage3 = await render('normal', 2)
+
+    expect(stage1).not.toContain('pet-art__fuzz')
+    expect(stage3).toContain('pet-art__fuzz')
+    for (const html of [stage1, stage3]) {
+      expect(html).toContain('pet-art__scallop')
+      expect(html).toContain('pet-art__rim')
+      // 默认 md（88px）档：三层阴影齐全
+      expect(html).toContain('pet-art__shadow-contact')
+      expect(html).toContain('pet-art__shadow-ring')
+      expect(html).toContain('pet-art__shadow-ambient')
+    }
+  })
+
+  it('噪点坐标与滤镜定义在 SSR 下逐字节确定', async () => {
+    const first = await render('down', 2)
+    const second = await render('down', 2)
+    expect(first).toBe(second)
   })
 
   it('多实例渐变 id 按实例去重，不互相覆盖', async () => {
@@ -52,7 +88,7 @@ describe('PetStageArt 渲染', () => {
           ]),
       }),
     )
-    const ids = [...html.matchAll(/id="([^"]*-body)"/g)].map((match) => match[1])
+    const ids = [...html.matchAll(/id="([^"]*-body-base)"/g)].map((match) => match[1])
 
     expect(ids).toHaveLength(2)
     expect(new Set(ids).size).toBe(2)

@@ -7,11 +7,11 @@ import {
   petBlobPath,
   petDecorationAnchors,
   petEarAngle,
-  petPoseTransform,
+  petPoseCss,
   petTailPuffs,
   resolvePetStage,
 } from '@/ui/theme/petLook'
-import { PET_COLORS, PET_MOOD_FILTERS, petAuraColor } from '@/ui/theme/tokens'
+import { PET_COLORS, PET_CRAFT, PET_MOOD_PALETTES, petAuraColor } from '@/ui/theme/tokens'
 
 const stages = [0, 1, 2, 3].map((index) => resolvePetStage(index))
 
@@ -77,7 +77,7 @@ describe('四心情差异', () => {
     const order = ['happy', 'normal', 'down', 'sad'] as const
     const deltas = order.map((mood) => PET_MOOD_LOOKS[mood].earDelta)
     const tails = order.map((mood) => PET_MOOD_LOOKS[mood].tailRotate)
-    const blushes = order.map((mood) => PET_MOOD_LOOKS[mood].blush)
+    const blushes = order.map((mood) => PET_CRAFT.face[mood].cheekOpacity)
 
     expect(deltas).toEqual([-6, 0, 12, 20])
     expect(tails).toEqual([-10, 0, 12, 22])
@@ -101,18 +101,21 @@ describe('四心情差异', () => {
   })
 
   it('体态变换只用 transform，且以地面线为轴', () => {
-    expect(petPoseTransform(PET_MOOD_LOOKS.happy)).toContain('translate(0 0)')
-    expect(petPoseTransform(PET_MOOD_LOOKS.sad)).toContain('translate(0 3)')
-    expect(petPoseTransform(PET_MOOD_LOOKS.sad)).toContain('rotate(-2 60 104)')
-    expect(petPoseTransform(PET_MOOD_LOOKS.sad)).toContain('scale(0.96)')
+    expect(petPoseCss(PET_MOOD_LOOKS.happy)).toContain('translate(0px, 0px)')
+    expect(petPoseCss(PET_MOOD_LOOKS.sad)).toContain('translate(0px, 3px)')
+    expect(petPoseCss(PET_MOOD_LOOKS.sad)).toContain('rotate(-2deg)')
+    expect(petPoseCss(PET_MOOD_LOOKS.sad)).toContain('scale(0.96)')
   })
 
-  it('情绪色只降饱和与明度：sad 不用 grayscale 且饱和 ≤ 0.5', () => {
-    expect(PET_MOOD_FILTERS.sad).not.toContain('grayscale')
-    expect(PET_MOOD_FILTERS.sad).toContain('saturate(0.38)')
-    for (const value of Object.values(PET_MOOD_FILTERS)) {
-      expect(value).not.toContain('grayscale')
-    }
+  it('心情降饱和只走调色板档位，不再使用 CSS filter', () => {
+    expect(JSON.stringify(PET_MOOD_PALETTES)).not.toContain('grayscale')
+    expect(JSON.stringify(PET_MOOD_PALETTES)).not.toContain('saturate')
+    // 越蔫的档位，心情层淡入权重越高（颜色越接近低饱和档）
+    expect(PET_MOOD_PALETTES.normal.tone).toBe(0)
+    expect(PET_MOOD_PALETTES.down.tone).toBeGreaterThan(0.5)
+    expect(PET_MOOD_PALETTES.sad.tone).toBeGreaterThan(PET_MOOD_PALETTES.down.tone)
+    // 开心档比 sad 更亮更暖
+    expect(PET_MOOD_PALETTES.happy.bodyBottom).not.toBe(PET_MOOD_PALETTES.sad.bodyBottom)
   })
 
   it('禁止惩罚性符号：配色里没有泪滴蓝，sad 也不画额外图形', () => {
