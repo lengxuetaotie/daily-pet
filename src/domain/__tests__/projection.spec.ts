@@ -243,10 +243,7 @@ describe('projectAppState', () => {
   })
 
   it('周目标提前达标后从今日待办与全勤分母中移除', () => {
-    const weeklyHabits = [
-      makeHabit('h1', 0),
-      makeHabit('w1', 1, { type: 'weekly', target: 1 }),
-    ]
+    const weeklyHabits = [makeHabit('h1', 0), makeHabit('w1', 1, { type: 'weekly', target: 1 })]
     const events = [
       makeCheckin('c0', '2026-12-14', 'w1', { intimacy: 15 }),
       makeCheckin('c1', '2026-12-15', 'h1', { intimacy: 15 }),
@@ -265,10 +262,87 @@ describe('projectAppState', () => {
     })
     // 今日只考核 h1，完成后仍按「基础 15 + 全勤 10」结算
     expect(projection.todayBreakdown.total).toBe(25)
-    expect(projection.todayBreakdown.items.map((item) => item.applied)).toEqual([
-      true,
-      true,
-      false,
+    expect(projection.todayBreakdown.items.map((item) => item.applied)).toEqual([true, true, false])
+    // 全勤分母只含每日类习惯
+    expect(projection.todayAllHabits).toMatchObject({ required: 1, completed: 1, satisfied: true })
+    expect(projection.todayAllHabits.weekly[0]).toMatchObject({
+      weekCurrent: 1,
+      satisfied: true,
+      remaining: 0,
+    })
+  })
+
+  it('每日 + 每周三次，只打每日那条也按全勤结算', () => {
+    const mix = [makeHabit('daily', 0), makeHabit('weekly', 1, { type: 'weekly', target: 3 })]
+    const events = [makeCheckin('c1', '2026-12-16', 'daily', { intimacy: 25 })]
+
+    const projection = projectAppState({ events, habits: mix, today: '2026-12-16' })
+
+    expect(projection.todayPoints).toBe(25)
+    expect(projection.todayBreakdown.total).toBe(25)
+    expect(projection.todayBreakdown.items.map((item) => item.applied)).toEqual([true, true, false])
+    expect(projection.todayAllHabits).toMatchObject({
+      required: 1,
+      completed: 1,
+      satisfied: true,
+      noDailyHabits: false,
+      gaps: [],
+    })
+    expect(projection.todayAllHabits.weekly[0]).toMatchObject({
+      weekCurrent: 0,
+      weekTarget: 3,
+      satisfied: false,
+      remaining: 3,
+    })
+  })
+
+  it('只有周目标习惯时全勤不设门槛，打卡照常 25 分', () => {
+    const weeklyOnly = [makeHabit('weekly', 0, { type: 'weekly', target: 3 })]
+    const events = [makeCheckin('c1', '2026-12-16', 'weekly', { intimacy: 25 })]
+
+    const projection = projectAppState({ events, habits: weeklyOnly, today: '2026-12-16' })
+
+    expect(projection.todayPoints).toBe(25)
+    expect(projection.todayBreakdown.total).toBe(25)
+    expect(projection.todayAllHabits).toMatchObject({
+      required: 0,
+      satisfied: true,
+      noDailyHabits: true,
+      gaps: [],
+    })
+  })
+
+  it('每日类习惯全部归档后，全勤同样不设门槛', () => {
+    const archivedDaily = [
+      makeHabit('daily', 0, { archived: true }),
+      makeHabit('weekly', 1, { type: 'weekly', target: 3 }),
+    ]
+    const events = [makeCheckin('c1', '2026-12-16', 'weekly', { intimacy: 25 })]
+
+    const projection = projectAppState({ events, habits: archivedDaily, today: '2026-12-16' })
+
+    expect(projection.todayBreakdown.total).toBe(25)
+    expect(projection.todayAllHabits.noDailyHabits).toBe(true)
+    expect(projection.todayAllHabits.weekly).toHaveLength(1)
+  })
+
+  it('每日类习惯没做完时明细给出缺口与还差次数', () => {
+    const mix = [
+      makeHabit('daily', 0),
+      makeHabit('count', 1, { type: 'count', target: 3 }),
+      makeHabit('weekly', 2, { type: 'weekly', target: 3 }),
+    ]
+    const events = [
+      makeCheckin('c1', '2026-12-16', 'daily', { intimacy: 15 }),
+      makeProgress('p1', '2026-12-16', 'count'),
+    ]
+
+    const projection = projectAppState({ events, habits: mix, today: '2026-12-16' })
+
+    expect(projection.todayBreakdown.total).toBe(15)
+    expect(projection.todayAllHabits.satisfied).toBe(false)
+    expect(projection.todayAllHabits.gaps).toEqual([
+      { habitId: 'count', name: '习惯-count', type: 'count', remaining: 2 },
     ])
   })
 })

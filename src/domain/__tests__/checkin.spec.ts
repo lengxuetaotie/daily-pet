@@ -155,6 +155,154 @@ describe('settleCheckin', () => {
   })
 })
 
+describe('全勤只按每日类习惯判定', () => {
+  const mixed = [makeHabit('daily', 0), makeHabit('weekly', 1, { type: 'weekly', target: 3 })]
+
+  it('每日 + 每周三次，只打每日那条也拿满 15 + 10', () => {
+    const result = settleCheckin({
+      habitId: 'daily',
+      date: '2026-12-16',
+      today: '2026-12-16',
+      habits: mixed,
+      events: [],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.settlement.delta).toBe(25)
+    expect(result.settlement.breakdown.total).toBe(25)
+    expect(result.settlement.breakdown.items.map((item) => item.applied)).toEqual([
+      true,
+      true,
+      false,
+    ])
+    expect(result.settlement.allHabits).toMatchObject({
+      required: 1,
+      completed: 1,
+      satisfied: true,
+      noDailyHabits: false,
+    })
+    expect(result.settlement.allHabits.weekly).toEqual([
+      {
+        habitId: 'weekly',
+        name: '习惯-weekly',
+        weekCurrent: 0,
+        weekTarget: 3,
+        satisfied: false,
+        remaining: 3,
+      },
+    ])
+  })
+
+  it('周目标当天完成照旧只补差额，不重复发分', () => {
+    const events = [makeCheckin('c1', '2026-12-16', 'daily', { intimacy: 25 })]
+
+    const result = settleCheckin({
+      habitId: 'weekly',
+      date: '2026-12-16',
+      today: '2026-12-16',
+      habits: mixed,
+      events,
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.settlement.earnedToday).toBe(25)
+    expect(result.settlement.breakdown.total).toBe(25)
+    expect(result.settlement.delta).toBe(0)
+    expect(result.settlement.allHabits.satisfied).toBe(true)
+    expect(result.settlement.allHabits.weekly[0]).toMatchObject({ weekCurrent: 1, remaining: 2 })
+  })
+
+  it('只有周目标习惯时全勤不设门槛，打卡照常 15 + 10', () => {
+    const weeklyOnly = [makeHabit('weekly', 0, { type: 'weekly', target: 3 })]
+
+    const result = settleCheckin({
+      habitId: 'weekly',
+      date: '2026-12-16',
+      today: '2026-12-16',
+      habits: weeklyOnly,
+      events: [],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.settlement.delta).toBe(25)
+    expect(result.settlement.allHabits).toMatchObject({
+      required: 0,
+      completed: 0,
+      satisfied: true,
+      noDailyHabits: true,
+      gaps: [],
+    })
+  })
+
+  it('每日类习惯全部归档后，周目标打卡照常 15 + 10', () => {
+    const archivedDaily = [
+      makeHabit('daily', 0, { archived: true }),
+      makeHabit('weekly', 1, { type: 'weekly', target: 2 }),
+    ]
+
+    const result = settleCheckin({
+      habitId: 'weekly',
+      date: '2026-12-16',
+      today: '2026-12-16',
+      habits: archivedDaily,
+      events: [],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.settlement.delta).toBe(25)
+    expect(result.settlement.allHabits.noDailyHabits).toBe(true)
+  })
+
+  it('周目标本周已达标后，每日打卡照常拿全勤', () => {
+    const events = [makeCheckin('c0', '2026-12-15', 'weekly', { intimacy: 25 })]
+    const habits = [makeHabit('daily', 0), makeHabit('weekly', 1, { type: 'weekly', target: 1 })]
+
+    const result = settleCheckin({
+      habitId: 'daily',
+      date: '2026-12-16',
+      today: '2026-12-16',
+      habits,
+      events,
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.settlement.breakdown.total).toBe(25)
+    expect(result.settlement.allHabits.satisfied).toBe(true)
+    expect(result.settlement.allHabits.weekly[0]).toMatchObject({
+      weekCurrent: 1,
+      weekTarget: 1,
+      satisfied: true,
+      remaining: 0,
+    })
+  })
+
+  it('每日计数型没做完时明确还差几次', () => {
+    const habits = [makeHabit('count', 0, { type: 'count', target: 3 }), makeHabit('daily', 1)]
+
+    const result = settleCheckin({
+      habitId: 'count',
+      date: '2026-12-16',
+      today: '2026-12-16',
+      habits,
+      events: [makeProgress('p1', '2026-12-16', 'count')],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.settlement.delta).toBe(0)
+    expect(result.settlement.allHabits.satisfied).toBe(false)
+    expect(result.settlement.allHabits.gaps).toEqual([
+      { habitId: 'count', name: '习惯-count', type: 'count', remaining: 2 },
+      { habitId: 'daily', name: '习惯-daily', type: 'daily', remaining: 1 },
+    ])
+  })
+})
+
 describe('计数型与周目标的完成判定', () => {
   const mixedHabits = [
     makeHabit('c1', 0, { type: 'count', target: 3 }),
@@ -189,10 +337,7 @@ describe('计数型与周目标的完成判定', () => {
       date: '2026-12-15',
       today: '2026-12-15',
       habits: mixedHabits,
-      events: [
-        makeProgress('p1', '2026-12-15', 'c1'),
-        makeProgress('p2', '2026-12-15', 'c1'),
-      ],
+      events: [makeProgress('p1', '2026-12-15', 'c1'), makeProgress('p2', '2026-12-15', 'c1')],
     })
 
     expect(final.ok).toBe(true)

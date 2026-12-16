@@ -1,3 +1,4 @@
+export * from './allHabits'
 export * from './appearance'
 export * from './calendar'
 export * from './checkin'

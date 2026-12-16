@@ -281,8 +281,7 @@ async function handleCheck(habitId: string) {
     return
   }
 
-  const { delta, completedHabits, activeHabits: activeCount, breakdown, habitProgress } =
-    result.settlement
+  const { delta, breakdown, allHabits, habitProgress } = result.settlement
 
   // 计数型未达标：只推进次数，不发分
   if (!habitProgress.completedToday) {
@@ -311,7 +310,7 @@ async function handleCheck(habitId: string) {
     return
   }
 
-  if (delta > 0 && completedHabits >= activeCount) {
+  if (delta > 0 && allHabits.satisfied) {
     show(FEEDBACK_COPY.checkinAll(delta, breakdown.total))
   } else if (delta > 0) {
     show(FEEDBACK_COPY.checkinPoints(delta, breakdown.total))
@@ -428,6 +427,7 @@ async function handleCheck(habitId: string) {
     <SectionCard :title="HOME_COPY.scoreSectionTitle" :subtitle="HOME_COPY.scoreSectionHint">
       <ScoreBreakdownList
         :breakdown="projection.todayBreakdown"
+        :all-habits="projection.todayAllHabits"
         :earned-today="projection.todayPoints"
       />
     </SectionCard>

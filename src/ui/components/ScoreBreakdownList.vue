@@ -1,12 +1,28 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
+import type { AllHabitsStatus } from '@/domain/allHabits'
 import { ECONOMY, type ScoreBreakdown } from '@/domain/economy'
+import {
+  SCORE_ITEM_HINTS,
+  SCORE_ITEM_LABELS,
+  describeAllHabits,
+  describeWeeklyHabits,
+} from '@/constants/score'
 
-import { SCORE_ITEM_HINTS, SCORE_ITEM_LABELS } from '@/constants/score'
-
-defineProps<{
+const props = defineProps<{
   breakdown: ScoreBreakdown
   earnedToday?: number
+  /** 今日全勤状态：有值时在明细里解释缺口与周目标口径 */
+  allHabits?: AllHabitsStatus
 }>()
+
+const allHabitsReason = computed(() =>
+  props.allHabits ? describeAllHabits(props.allHabits) : '',
+)
+const weeklyReason = computed(() =>
+  props.allHabits ? describeWeeklyHabits(props.allHabits) : '',
+)
 </script>
 
 <template>
@@ -30,6 +46,11 @@ defineProps<{
         </span>
       </li>
     </ul>
+
+    <div v-if="allHabits" class="score-breakdown__explain">
+      <p class="score-breakdown__reason">{{ allHabitsReason }}</p>
+      <p v-if="weeklyReason" class="score-breakdown__weekly">{{ weeklyReason }}</p>
+    </div>
 
     <div class="score-breakdown__footer">
       <span class="score-breakdown__total">
@@ -109,6 +130,27 @@ defineProps<{
 
 .score-breakdown__row--off .score-breakdown__points {
   color: #c8c9cc;
+}
+
+.score-breakdown__explain {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f7f8fa;
+}
+
+.score-breakdown__reason {
+  margin: 0;
+  color: #646566;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.score-breakdown__weekly {
+  margin: 4px 0 0;
+  color: #969799;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .score-breakdown__footer {

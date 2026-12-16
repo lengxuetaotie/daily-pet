@@ -1,3 +1,4 @@
+import { buildAllHabitsStatus, type AllHabitsStatus } from './allHabits'
 import { buildScoreBreakdown, type ScoreBreakdown } from './economy'
 import { computeHabitDayState, type HabitDayProgress } from './habitProgress'
 import { collectManualCheckinDates, calcCurrentStreak } from './streak'
@@ -20,6 +21,8 @@ export interface CheckinSettlement {
   activeHabits: number
   naturalStreak: number
   breakdown: ScoreBreakdown
+  /** 本次打卡后的今日全勤状态：分母只含每日类习惯，含未完成缺口 */
+  allHabits: AllHabitsStatus
   /** 今日已经落库的积分 */
   earnedToday: number
   /** 本次需要追加写入的积分增量（当日后续打卡补齐差额） */
@@ -74,7 +77,18 @@ export function settleCheckin(input: CheckinSettlementInput): CheckinSettlementR
   const naturalDates = collectManualCheckinDates(events)
   if (completesToday) naturalDates.add(today)
   const naturalStreak = calcCurrentStreak(naturalDates, today)
-  const breakdown = buildScoreBreakdown(completedHabits, state.requiredIds.length, naturalStreak)
+  // 全勤只看每日类习惯：把本次打卡预支进状态后再判定，周目标习惯不进分母
+  const allHabits = buildAllHabitsStatus({
+    habits,
+    state,
+    extraCompletedIds: completesToday ? [habitId] : [],
+  })
+  const breakdown = buildScoreBreakdown({
+    completed: completedHabits,
+    dailyRequired: allHabits.required,
+    dailyCompleted: allHabits.completed,
+    naturalStreak,
+  })
 
   const earnedToday = events.reduce((sum, event) => {
     if (event.kind === 'checkin' && event.date === date) return sum + event.intimacy
@@ -104,6 +118,7 @@ export function settleCheckin(input: CheckinSettlementInput): CheckinSettlementR
       activeHabits: state.requiredIds.length,
       naturalStreak,
       breakdown,
+      allHabits,
       earnedToday,
       delta: Math.max(0, breakdown.total - earnedToday),
       habitProgress,

@@ -6,7 +6,7 @@
 export const ECONOMY = {
   /** 当日至少完成 1 个启用习惯 */
   checkinBase: 15,
-  /** 当日全部启用习惯完成 */
+  /** 当日全部每日类习惯完成（周目标习惯不进分母） */
   allHabitsBonus: 10,
   /** 当日结算时自然连续天数 ≥ 7 */
   streak7Bonus: 10,
@@ -38,22 +38,31 @@ export interface ScoreBreakdown {
   items: ScoreBreakdownItem[]
 }
 
+export interface ScoreBreakdownInput {
+  /** 当日已完成的有效习惯数（含周目标习惯当天完成），只用来判定有没有基础分 */
+  completed: number
+  /** 当日计入全勤的每日类习惯数：daily / count，周目标习惯一律不计入 */
+  dailyRequired: number
+  /** 当日已完成的每日类习惯数 */
+  dailyCompleted: number
+  naturalStreak: number
+}
+
 /**
  * 每日打卡积分明细（每日结算一次）。
  * 当日无完成习惯时所有加成均不生效，返回 0 分。
+ * 全勤只按每日类习惯判定：周目标习惯没做不进分母，做了也不会让全勤变成"超额完成"。
  */
-export function buildScoreBreakdown(
-  completed: number,
-  active: number,
-  naturalStreak: number,
-): ScoreBreakdown {
+export function buildScoreBreakdown(input: ScoreBreakdownInput): ScoreBreakdown {
+  const { completed, dailyRequired, dailyCompleted, naturalStreak } = input
   const hasCheckin = completed > 0
   const items: ScoreBreakdownItem[] = [
     { key: 'base', points: ECONOMY.checkinBase, applied: hasCheckin },
     {
       key: 'allHabits',
+      // 每日类习惯全部完成即算全勤；今天本来就没有每日类习惯时视为不设门槛
       points: ECONOMY.allHabitsBonus,
-      applied: hasCheckin && completed >= active,
+      applied: hasCheckin && dailyCompleted >= dailyRequired,
     },
     {
       key: 'streak7',
@@ -69,11 +78,6 @@ export function buildScoreBreakdown(
 }
 
 /** 每日打卡积分（每日结算一次），等价于明细的 total */
-export function calcDailyCheckinPoints(
-  completed: number,
-  active: number,
-  naturalStreak: number,
-): number {
-  return buildScoreBreakdown(completed, active, naturalStreak).total
+export function calcDailyCheckinPoints(input: ScoreBreakdownInput): number {
+  return buildScoreBreakdown(input).total
 }
-

@@ -42,7 +42,8 @@
 | 每周目标（1-7 次） | 本周（周一至周日）有 N 天完成；达标后本周剩余天数不再是待办 | 显示 `本周 x / N 次`，达标当天记一次 |
 
 - **积分口径完全不变**：仍按 `buildScoreBreakdown` 计算，基础 15 + 全勤 10 + 连续 ≥ 7 天 10、单日上限 35；计数型的 `+1` 只写 `habitProgress` 事件（无亲密度、无积分、不算打卡天数），只有达到目标写成 `checkin` 的那一次才触发每日结算。
-- **全勤分母按当天待办计算**：周目标已在昨天之前达标的习惯，今天不计入待办、也不计入全勤分母；计数型与每日型一样每天都要完成。
+- **全勤只看每日类习惯（V1.8 修正）**：全勤分母 = 今天的每日一次 + 每日计数习惯，周目标习惯不进分母；周目标今天不做不会扣全勤，当天完成也照旧按原公式结算。周目标已在昨天之前达标的，今天不计入待办。今天没有任何每日类习惯时（只有周目标 / 每日类习惯全部归档），全勤视为不设门槛，当天有打卡即照发 10 分，不减少原收益。
+- **明细解释**：今日得分明细在「今日全勤」下直接写清缺口（哪条习惯、还差几次）与周目标的本周进度，`AllHabitsStatus` 由 `src/domain/allHabits.ts` 统一产出。
 - **不改成长规则**：阶段（3/10/30/100 天 + 亲密度）与喂养、补签、装饰逻辑完全没有改动，`habitProgress` 不进累计天数与连续天数。
 - 类型与目标存在 `Habit.type` / `Habit.target`，规则常量在 `src/domain/habits.ts`（`HABIT_TARGET_RANGE` / `DEFAULT_HABIT_TARGET`），进度判定在 `src/domain/habitProgress.ts`。
 
@@ -107,7 +108,7 @@ export ANDROID_KEYSTORE_FILE=/绝对路径/ririwei-release.jks
 export ANDROID_KEYSTORE_PASSWORD='...'
 export ANDROID_KEY_ALIAS=ririwei
 export ANDROID_KEY_PASSWORD='...'
-export VERSION_CODE=1 VERSION_NAME=0.1.0
+export VERSION_CODE=2 VERSION_NAME=0.1.1
 
 cd android && ./gradlew assembleRelease
 # 产物：android/app/build/outputs/apk/release/app-release.apk

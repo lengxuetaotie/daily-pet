@@ -508,6 +508,42 @@ describe('useAppStore', () => {
     expect(reopened.projection.todayPoints).toBe(15)
   })
 
+  it('每日 + 每周三次：只打每日那条也能拿到今日全勤', async () => {
+    clockAt(16)
+    const store = freshStore()
+    await store.init()
+
+    const daily = await store.addHabit({ name: '早睡', icon: 'clock-o', color: '#07c160' })
+    const weekly = await store.addHabit({
+      name: '健身',
+      icon: 'fire-o',
+      color: '#ee0a24',
+      type: 'weekly',
+      target: 3,
+    })
+    if (!daily.ok || !weekly.ok) return
+
+    const result = await store.checkin(daily.habit.id)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.settlement.breakdown.total).toBe(25)
+    expect(result.settlement.delta).toBe(25)
+    expect(result.settlement.allHabits.satisfied).toBe(true)
+    expect(store.projection.todayPoints).toBe(25)
+    expect(store.projection.todayAllHabits).toMatchObject({
+      required: 1,
+      completed: 1,
+      satisfied: true,
+      gaps: [],
+    })
+    expect(store.projection.todayAllHabits.weekly[0]).toMatchObject({
+      habitId: weekly.habit.id,
+      weekCurrent: 0,
+      weekTarget: 3,
+      remaining: 3,
+    })
+  })
+
   it('周目标习惯达标后本周剩余天数不再计入待办', async () => {
     clockAt(14)
     const store = freshStore()

@@ -76,7 +76,7 @@ function star(cx, cy, size, color, opacity = 1) {
   return `<path d="M ${cx} ${r(cy - size)} Q ${r(cx + k)} ${r(cy - k)} ${r(cx + size)} ${cy} Q ${r(cx + k)} ${r(cy + k)} ${cx} ${r(cy + size)} Q ${r(cx - k)} ${r(cy + k)} ${r(cx - size)} ${cy} Q ${r(cx - k)} ${r(cy - k)} ${cx} ${r(cy - size)} Z" fill="${color}" opacity="${opacity}"/>`
 }
 
-function eyesBig(cxL, cxR, cy, rx, ry, mood, pal, uid) {
+function eyesBig(cxL, cxR, cy, rx, ry, mood, pal) {
   if (mood === 'closed') {
     const arc = (cx) =>
       `<path d="M ${r(cx - rx * 1.15)} ${r(cy + 0.6)} Q ${cx} ${r(cy - ry * 0.4)} ${r(cx + rx * 1.15)} ${r(cy + 0.6)}" fill="none" stroke="${pal.eye}" stroke-width="2.4" stroke-linecap="round"/>`
@@ -217,7 +217,7 @@ function renderA(si, mood, sfx = '') {
 
   const face = `${cheek(cxL - st.ex * 0.7, cheekY, 8, 4.4, uid, m.blush, pal.blush)}
     ${cheek(cxR + st.ex * 0.7, cheekY, 8, 4.4, uid, m.blush, pal.blush)}
-    ${eyesBig(cxL, cxR, eyeY, st.ex, st.ey, m.eye, pal, `${uid}-eye`)}
+    ${eyesBig(cxL, cxR, eyeY, st.ex, st.ey, m.eye, pal)}
     ${mouth(m.mouth, 60, mouthY, pal.eye, 3.6)}`
 
   const stage4 =
@@ -395,14 +395,11 @@ function renderC(si, mood, sfx = '') {
     <ellipse cx="${r(60 - hrx * 0.32)}" cy="${r(headCy - hry * 0.52)}" rx="${r(hrx * 0.4)}" ry="${r(hry * 0.24)}" fill="url(#${uid}-hi)" transform="rotate(-20 ${r(60 - hrx * 0.32)} ${r(headCy - hry * 0.52)})"/>
     <path d="M ${r(60 - hrx * 0.62)} ${r(headCy - hry * 0.42)} Q ${r(60 - hrx * 0.4)} ${r(headCy - hry * 0.7)} ${r(60 - hrx * 0.16)} ${r(headCy - hry * 0.76)}" fill="none" stroke="${pal.stitch}" stroke-width="1.2" stroke-dasharray="2 3.2" opacity=".75"/>`
 
-  const whiskers = ''
-
   const nose = `<path d="M ${r(60 - 1.8)} ${r(mouthY - 4.4)} L ${r(60 + 1.8)} ${r(mouthY - 4.4)} L 60 ${r(mouthY - 2.4)} Z" fill="${pal.inner}"/>`
 
-  const muzzle = ''
   const face = `${cheek(cxL - eyeRx * 0.5, cheekY, 8, 4.2, uid, m.blush, pal.blush)}
     ${cheek(cxR + eyeRx * 0.5, cheekY, 8, 4.2, uid, m.blush, pal.blush)}
-    ${eyesBig(cxL, cxR, eyeY, eyeRx, eyeRy, m.eye, pal, `${uid}-eye`)}
+    ${eyesBig(cxL, cxR, eyeY, eyeRx, eyeRy, m.eye, pal)}
     ${nose}${mouth(m.mouth, 60, mouthY, pal.eye, 3.8)}`
 
   const stars = st.stars ? star(60, headCy - hry * 0.62, 5, '#E7B7C0', 0.95) : ''

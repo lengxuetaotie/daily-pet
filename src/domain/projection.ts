@@ -1,4 +1,5 @@
 import { resolveMood } from './appearance'
+import { buildAllHabitsStatus, type AllHabitsStatus } from './allHabits'
 import { monthKeyOf } from './calendar'
 import { buildScoreBreakdown, ECONOMY, type ScoreBreakdown } from './economy'
 import { computeHabitDayState, type HabitDayProgress } from './habitProgress'
@@ -58,6 +59,8 @@ export interface AppProjection {
   maxStageReached: number
   stageProgress: StageProgress
   todayBreakdown: ScoreBreakdown
+  /** 今日全勤状态：分母只含每日类习惯，含未完成缺口与周目标说明 */
+  todayAllHabits: AllHabitsStatus
   activeHabitIds: string[]
   /** 库存批次（先进先出） */
   inventoryBatches: InventoryBatch[]
@@ -217,11 +220,13 @@ export function projectAppState(input: ProjectionInput): AppProjection {
           intimacy: thresholdProgress(intimacy, nextIntimacy),
         }
 
-  const todayBreakdown = buildScoreBreakdown(
-    todayHabitState.completedRequiredIds.length,
-    todayRequiredHabitIds.length,
-    currentStreak,
-  )
+  const todayAllHabits = buildAllHabitsStatus({ habits, state: todayHabitState })
+  const todayBreakdown = buildScoreBreakdown({
+    completed: todayHabitState.completedRequiredIds.length,
+    dailyRequired: todayAllHabits.required,
+    dailyCompleted: todayAllHabits.completed,
+    naturalStreak: currentStreak,
+  })
 
   return {
     today,
@@ -246,6 +251,7 @@ export function projectAppState(input: ProjectionInput): AppProjection {
     maxStageReached,
     stageProgress,
     todayBreakdown,
+    todayAllHabits,
     activeHabitIds,
     inventoryBatches: inventory.batches,
     inventoryQuantities: inventory.quantities,
