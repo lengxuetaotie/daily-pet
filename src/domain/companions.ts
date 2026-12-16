@@ -85,7 +85,14 @@ export function resolveActiveRole(
   fallback: PetRoleId = 'mochi',
 ): PetRoleId {
   const switches = listSwitchPoints(events)
-  if (switches.length === 0) return companions[0]?.roleId ?? fallback
+  if (switches.length === 0) {
+    // 没有切换留痕时（老数据 / 刚导入 / 外部种子），优先用落库的在场标记与设置，
+    // 不能直接取列表第一只 —— 否则导入一份「在场是啾啾」的备份会退回糯米。
+    const flagged = companions.find((companion) => companion.active)?.roleId
+    if (flagged) return flagged
+    if (companions.some((companion) => companion.roleId === fallback)) return fallback
+    return companions[0]?.roleId ?? fallback
+  }
   return switches[switches.length - 1]!.to
 }
 

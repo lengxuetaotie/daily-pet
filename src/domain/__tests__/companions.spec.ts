@@ -150,7 +150,19 @@ describe('伙伴档案', () => {
     expect(profiles.find((profile) => profile.roleId === 'bird')?.line).toBe('在边上待着，不吵。')
   })
 
-  it('月报归属取当月在场最久的伙伴，平手取月末在场者', () => {
+  it('没有切换留痕时以在场标记 / 设置为准，不退回列表第一只', () => {
+    const companions: Companion[] = [
+      { id: 'pet-1', roleId: 'mochi', name: '糯米', metAt: '2026-11-01T08:00:00+08:00', active: false },
+      { id: 'pet-2', roleId: 'seal', name: '布丁', metAt: '2026-11-02T08:00:00+08:00', active: false },
+      { id: 'pet-3', roleId: 'bird', name: '啾啾', metAt: '2026-11-03T08:00:00+08:00', active: true },
+    ]
+    expect(resolveActiveRole(companions, [], 'mochi')).toBe('bird')
+    // 导入时同伴都没打在场标记：用设置里的主动选择
+    const flagged = companions.map((companion) => ({ ...companion, active: false }))
+    expect(resolveActiveRole(flagged, [], 'seal')).toBe('seal')
+  })
+
+  it('当月在场最久的伙伴与该月天数一起返回', () => {
     const companions: Companion[] = [
       ...makeCompanions(),
       {

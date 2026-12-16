@@ -371,6 +371,7 @@ const PAGES = [
   { name: '养成', hash: '#/pet', selector: '.stage-progress' },
   { name: '商城', hash: '#/shop', selector: '.shop-header__title' },
   { name: '图鉴', hash: '#/codex', selector: '.ach-progress' },
+  { name: '伙伴', hash: '#/pets', selector: '.pets-grid' },
   { name: '我的', hash: '#/settings', selector: '.page__title' },
   { name: '月报', hash: '#/review/2026-11', selector: '.review__screens' },
 ]
@@ -457,7 +458,9 @@ try {
 
     // 冷路由：全新 context 启动后第一次进入，包含懒加载 chunk 的下载与编译
     const coldRoutes = []
-    for (const target of PAGES.filter((item) => ['数据', '图鉴', '月报'].includes(item.name))) {
+    for (const target of PAGES.filter((item) =>
+      ['数据', '图鉴', '月报', '伙伴'].includes(item.name),
+    )) {
       const coldContext = await createContext(browser)
       const coldSession = await startPage(coldContext, rate)
       await coldSession.page.waitForTimeout(300)
