@@ -1,5 +1,12 @@
 import { createDefaultSettings, normalizeSettings } from '@/domain/settings'
-import type { AppEvent, Habit, ISODateTime, PetState, Settings } from '@/domain/types'
+import type {
+  AppEvent,
+  Companion,
+  Habit,
+  ISODateTime,
+  PetState,
+  Settings,
+} from '@/domain/types'
 
 import type { AppDatabase, BackupRecord } from '../db'
 import { db } from '../db'
@@ -10,6 +17,8 @@ import { createSnapshotRepository } from './snapshotRepo'
 
 export interface AppSnapshot {
   pet: PetState | null
+  /** 伙伴列表；空数组表示尚未迁移，由 store 首启迁移补齐 */
+  companions: Companion[]
   habits: Habit[]
   settings: Settings
   events: AppEvent[]
@@ -18,6 +27,7 @@ export interface AppSnapshot {
 
 export interface AppData {
   pet: PetState
+  companions: Companion[]
   habits: Habit[]
   settings: Settings
   events: AppEvent[]
@@ -26,6 +36,7 @@ export interface AppData {
 export interface AppRepository {
   load(): Promise<AppSnapshot>
   savePet(pet: PetState): Promise<void>
+  saveCompanions(companions: Companion[]): Promise<void>
   saveHabits(habits: Habit[]): Promise<void>
   saveSettings(settings: Settings): Promise<void>
   appendEvent(event: AppEvent): Promise<AppEvent>
@@ -47,8 +58,9 @@ export function createAppRepository(database: AppDatabase): AppRepository {
   const meta = createMetaRepository(database)
 
   async function load(): Promise<AppSnapshot> {
-    const [pet, habits, settings, allEvents, maxStageReached] = await Promise.all([
+    const [pet, companions, habits, settings, allEvents, maxStageReached] = await Promise.all([
       snapshot.getPet(),
+      snapshot.getCompanions(),
       snapshot.getHabits(),
       snapshot.getSettings(),
       events.listAll(),
@@ -57,6 +69,7 @@ export function createAppRepository(database: AppDatabase): AppRepository {
 
     return {
       pet,
+      companions,
       habits,
       settings: normalizeSettings(settings ?? createDefaultSettings()),
       events: allEvents,
@@ -68,6 +81,7 @@ export function createAppRepository(database: AppDatabase): AppRepository {
     load,
 
     savePet: (pet) => snapshot.savePet(pet),
+    saveCompanions: (companions) => snapshot.saveCompanions(companions),
     saveHabits: (habits) => snapshot.saveHabits(habits),
     saveSettings: (settings) => snapshot.saveSettings(settings),
     appendEvent: (event) => events.append(event),
@@ -81,6 +95,7 @@ export function createAppRepository(database: AppDatabase): AppRepository {
 
       return buildEnvelope({
         pet: current.pet,
+        companions: current.companions,
         habits: current.habits,
         events: current.events,
         settings: current.settings,
@@ -101,6 +116,7 @@ export function createAppRepository(database: AppDatabase): AppRepository {
           await snapshot.addBackup(
             {
               pet: current.pet,
+              companions: current.companions,
               habits: current.habits,
               settings: current.settings,
               events: current.events,
@@ -113,6 +129,7 @@ export function createAppRepository(database: AppDatabase): AppRepository {
 
           await database.snapshot.bulkPut([
             { key: 'pet', value: plain.pet },
+            { key: 'companions', value: plain.companions },
             { key: 'habits', value: plain.habits },
             { key: 'settings', value: plain.settings },
           ])

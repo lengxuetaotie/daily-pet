@@ -16,6 +16,16 @@ import {
 import { resolveBackupStatus } from '@/domain/backup'
 import { toLocalDateKey, toLocalISODateTime } from '@/domain/calendar'
 import {
+  buildCompanionProfiles,
+  markActiveCompanion,
+  planCompanionSwitch,
+  resolveActiveRole,
+  resolveMonthlyCompanion,
+  type CompanionProfile,
+  type MonthlyCompanion,
+  type SwitchPlan,
+} from '@/domain/companions'
+import {
   buildMonthlyReview,
   listReviewMonths,
   resolveAutoReviewMonth,
@@ -62,14 +72,21 @@ import {
   type MakeupSettlementResult,
 } from '@/domain/makeup'
 import { projectAppState } from '@/domain/projection'
+import {
+  DEFAULT_PET_ROLE,
+  normalizeRoleId,
+  unlockedPetRoles,
+} from '@/domain/petRoles'
 import { createDefaultSettings, isValidReminderTime } from '@/domain/settings'
 import { buildMonthHeatmap, type MonthHeatmap } from '@/domain/stats'
 import { collectManualCheckinDates } from '@/domain/streak'
 import type {
   AppEvent,
+  Companion,
   Habit,
   HabitType,
   LocalDate,
+  PetRoleId,
   PetState,
   Settings,
   StarReason,
@@ -157,6 +174,8 @@ export interface ImportVerification {
  */
 export const useAppStore = defineStore('app', () => {
   const pet = ref<PetState | null>(null)
+  /** 伙伴列表：伙伴 #1 与 pet 同一身份，其余为补发 / 解锁得到 */
+  const companions = ref<Companion[]>([])
   const habits = ref<Habit[]>([])
   const settings = ref<Settings>(createDefaultSettings())
   const events = ref<AppEvent[]>([])
@@ -189,6 +208,35 @@ export const useAppStore = defineStore('app', () => {
       inventoryLimit: INVENTORY_LIMIT,
     }),
   )
+
+  /** 在场主宠：以切换留痕为唯一真相，没有留痕时回落到设置里的选择 */
+  const activeRole = computed<PetRoleId>(() => {
+    const fallback = normalizeRoleId(settings.value.activeRoleId)
+    const resolved = resolveActiveRole(companions.value, events.value, fallback)
+    if (companions.value.some((companion) => companion.roleId === resolved)) return resolved
+    return companions.value[0]?.roleId ?? DEFAULT_PET_ROLE
+  })
+
+  const activeCompanion = computed<Companion | null>(
+    () => companions.value.find((companion) => companion.roleId === activeRole.value) ?? null,
+  )
+
+  /** 对外展示的名字：在场主宠优先，其次设置里的名字，最后默认糯米 */
+  const petName = computed(
+    () => activeCompanion.value?.name ?? pet.value?.name ?? settings.value.petName,
+  )
+
+  /** 伙伴页视图：已拥有 + 未解锁角色一起给出，切换不改任何数值 */
+  const companionProfiles = computed<CompanionProfile[]>(() =>
+    buildCompanionProfiles({
+      companions: companions.value,
+      events: events.value,
+      totalCheckinDays: projection.value.totalCheckinDays,
+      activeRoleId: activeRole.value,
+      reachedStageCount: projection.value.reachedStageCount,
+    }),
+  )
+
   const achievementSummary = computed<AchievementSummary>(() =>
     summarizeAchievements(achievements.value),
   )
@@ -292,8 +340,58 @@ export const useAppStore = defineStore('app', () => {
     return created
   }
 
-  async function persistStageIfNeeded(): Promise<void> {
-    const nextStageCount = projection.value.reachedStageCount
+  /**
+   * 老用户迁移：单条 pet 映射为伙伴 #1，id / 名字 / 见面日原样保留。
+   * 只在快照里没有伙伴列表时执行一次，不写事件、不弹引导、不动成就与红点。
+   */
+  async function migrateLegacyCompanion(currentPet: PetState): Promise<Companion[]> {
+    const migrated: Companion[] = [
+      {
+        id: currentPet.id,
+        roleId: DEFAULT_PET_ROLE,
+        name: currentPet.name,
+        metAt: currentPet.createdAt,
+        active: true,
+      },
+    ]
+    await appRepo.saveCompanions(migrated)
+    return migrated
+  }
+
+  /**
+   * 按累计天数补齐已解锁的伙伴（初始赠送 + 3/30/100 天门槛）。
+   * 幂等：已拥有不重复发，不发放星星 / 积分 / 料理，也不写成就。
+   */
+  async function ensureCompanions(): Promise<void> {
+    const owned = new Set(companions.value.map((companion) => companion.roleId))
+    const added: Companion[] = []
+    for (const role of unlockedPetRoles(projection.value.totalCheckinDays)) {
+      if (owned.has(role.id)) continue
+      added.push({
+        id: createId(),
+        roleId: role.id,
+        name: role.name,
+        metAt: nextCreatedAt(),
+        active: false,
+      })
+    }
+    if (added.length === 0) {
+      // 仍需保证至少一只是「在场」，否则首屏没有形象
+      if (companions.value.length > 0 && !companions.value.some((item) => item.active)) {
+        const normalized = markActiveCompanion(companions.value, activeRole.value)
+        await appRepo.saveCompanions(normalized)
+        companions.value = normalized
+      }
+      return
+    }
+
+    const merged = [...companions.value, ...added]
+    const normalized = markActiveCompanion(merged, activeRole.value)
+    await appRepo.saveCompanions(normalized)
+    companions.value = normalized
+  }
+
+  async function persistStageIfNeeded(): Promise<void> {    const nextStageCount = projection.value.reachedStageCount
     if (nextStageCount > maxStageReached.value) {
       maxStageReached.value = nextStageCount
       await appRepo.setMaxStageReached(nextStageCount)
@@ -463,6 +561,10 @@ export const useAppStore = defineStore('app', () => {
       syncCreatedCursor(snapshot.events)
       maxStageReached.value = snapshot.maxStageReached
       pet.value = snapshot.pet ?? (await createInitialPet(snapshot.settings))
+      companions.value =
+        snapshot.companions.length > 0
+          ? snapshot.companions
+          : await migrateLegacyCompanion(pet.value)
       achievementSeenCount.value =
         (await appRepo.getMeta<number>(META_KEYS.achievementSeenCount)) ?? 0
       reviewAutoShownMonth.value =
@@ -470,6 +572,8 @@ export const useAppStore = defineStore('app', () => {
       ready.value = true
 
       await persistStageIfNeeded()
+      // 伙伴补发只新增档案：不动账本、不写事件、不改变成就与红点
+      await ensureCompanions()
       await ensureOnboardingGrant()
       await grantMakeupCards()
       await grantFeastRewards()
@@ -602,6 +706,8 @@ export const useAppStore = defineStore('app', () => {
       await grantStarRewards()
       await grantMakeupCards()
       await grantFeastRewards()
+      await ensureCompanions()
+
     } finally {
       pendingHabitId.value = null
     }
@@ -722,6 +828,9 @@ export const useAppStore = defineStore('app', () => {
       payment: result.settlement.payment,
       createdAt: nextCreatedAt(),
     })
+
+    // 补签增加累计天数，可能跨过 30 / 100 天的伙伴门槛
+    await ensureCompanions()
 
     return result
   }
@@ -876,22 +985,77 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
-   * 改名：只改展示名，不碰任何数值。
-   * countAsRename=false 用于首次引导命名，避免把「第一次起名」算成改名成就。
+   * 切换在场主宠：免费、无限次、无二次确认，只写一条 petSwitch 留痕。
+   * 账本一行不改——投影忽略 petSwitch，切换前后所有数值一致。
    */
-  async function updatePetName(name: string, options: { countAsRename?: boolean } = {}): Promise<boolean> {
-    const trimmed = name.trim()
-    if (!trimmed) return false
+  async function switchCompanion(targetRoleId: PetRoleId): Promise<SwitchPlan> {
+    refreshToday()
+    const plan = planCompanionSwitch({
+      companions: companions.value,
+      activeRoleId: activeRole.value,
+      targetRoleId,
+      totalCheckinDays: projection.value.totalCheckinDays,
+    })
+    if (!plan.ok) return plan
 
-    const changed = trimmed !== (pet.value?.name ?? settings.value.petName)
-    const nextSettings: Settings = { ...settings.value, petName: trimmed }
+    await appendEvent({
+      id: createId(),
+      kind: 'petSwitch',
+      date: today.value,
+      from: plan.from,
+      to: plan.to,
+      createdAt: nextCreatedAt(),
+    })
+
+    const normalized = markActiveCompanion(companions.value, plan.to)
+    await appRepo.saveCompanions(normalized)
+    companions.value = normalized
+
+    const nextName = normalized.find((item) => item.roleId === plan.to)?.name
+    const nextSettings: Settings = {
+      ...settings.value,
+      activeRoleId: plan.to,
+      petName: nextName ?? settings.value.petName,
+    }
     await appRepo.saveSettings(nextSettings)
     settings.value = nextSettings
 
-    if (pet.value) {
+    return plan
+  }
+
+  /**
+   * 改名：只改当前伙伴的展示名，不碰任何数值。
+   * countAsRename=false 用于首次引导命名，避免把「第一次起名」算成改名成就。
+   */
+  async function renameCompanion(
+    companionId: string,
+    name: string,
+    options: { countAsRename?: boolean } = {},
+  ): Promise<boolean> {
+    const trimmed = name.trim()
+    if (!trimmed) return false
+
+    const target = companions.value.find((companion) => companion.id === companionId)
+    if (!target) return false
+    const changed = trimmed !== target.name
+
+    const nextCompanions = companions.value.map((companion) =>
+      companion.id === companionId ? { ...companion, name: trimmed } : companion,
+    )
+    await appRepo.saveCompanions(nextCompanions)
+    companions.value = nextCompanions
+
+    // 伙伴 #1 与 pet 同一身份：保持镜像一致，历史天数与见面日不受影响
+    if (pet.value && pet.value.id === companionId) {
       const nextPet: PetState = { ...pet.value, name: trimmed }
       await appRepo.savePet(nextPet)
       pet.value = nextPet
+    }
+
+    if (target.roleId === activeRole.value) {
+      const nextSettings: Settings = { ...settings.value, petName: trimmed }
+      await appRepo.saveSettings(nextSettings)
+      settings.value = nextSettings
     }
 
     if (changed && options.countAsRename !== false) {
@@ -905,6 +1069,16 @@ export const useAppStore = defineStore('app', () => {
       })
     }
     return true
+  }
+
+  /** 兼容旧调用：改名落在当前在场主宠上 */
+  async function updatePetName(
+    name: string,
+    options: { countAsRename?: boolean } = {},
+  ): Promise<boolean> {
+    const target = activeCompanion.value ?? companions.value[0]
+    if (!target) return false
+    return renameCompanion(target.id, name, options)
   }
 
   /** 摸一下宠物：零经济价值，只留一条可审计的互动记录 */
@@ -973,6 +1147,7 @@ export const useAppStore = defineStore('app', () => {
     await appRepo.replaceAll(
       {
         pet: plan.data.pet,
+        companions: plan.data.companions,
         habits: plan.data.habits,
         settings: plan.data.settings,
         events: plan.data.events,
@@ -982,12 +1157,14 @@ export const useAppStore = defineStore('app', () => {
 
     const snapshot = await appRepo.load()
     pet.value = snapshot.pet
+    companions.value = snapshot.companions
     habits.value = snapshot.habits
     settings.value = snapshot.settings
     events.value = snapshot.events
     syncCreatedCursor(snapshot.events)
     maxStageReached.value = 0
     await persistStageIfNeeded()
+    await ensureCompanions()
 
     // 完整性核对：导入后重新投影的结果必须与预览一致
     const mismatches: string[] = []
@@ -1019,7 +1196,17 @@ export const useAppStore = defineStore('app', () => {
     })
   }
 
-  /** 分享图白名单 DTO：只从月报里挑允许字段，宠物名默认不填 */
+  /** 月报 / 分享图归属：当月在场最久的伙伴，平手取月末在场者 */
+  function getMonthlyCompanion(monthKey: string): MonthlyCompanion | null {
+    return resolveMonthlyCompanion({
+      monthKey,
+      events: events.value,
+      companions: companions.value,
+      today: today.value,
+    })
+  }
+
+  /** 分享图白名单 DTO：只从月报里挑允许字段，宠物名默认不填；形象随当月在场最久的伙伴 */
   function getShareCardData(
     review: FullMonthlyReview,
     options: {
@@ -1029,6 +1216,10 @@ export const useAppStore = defineStore('app', () => {
       slogan: string
     },
   ): ShareCardData {
+    const monthly = getMonthlyCompanion(review.monthKey)
+    const companionName =
+      companions.value.find((item) => item.roleId === monthly?.roleId)?.name ??
+      pet.value?.name
     return toShareCardData({
       review,
       badges: review.unlockedAchievements,
@@ -1036,7 +1227,7 @@ export const useAppStore = defineStore('app', () => {
       product: options.product,
       slogan: options.slogan,
       includePetName: options.includePetName,
-      petName: pet.value?.name,
+      petName: companionName,
     })
   }
 
@@ -1061,6 +1252,11 @@ export const useAppStore = defineStore('app', () => {
 
   return {
     pet,
+    companions,
+    activeRole,
+    activeCompanion,
+    petName,
+    companionProfiles,
     habits,
     settings,
     events,
@@ -1103,6 +1299,8 @@ export const useAppStore = defineStore('app', () => {
     dismissBackupPrompt,
     makeup,
     updatePetName,
+    renameCompanion,
+    switchCompanion,
     strokePet,
     markAchievementsSeen,
     updateSettings,
@@ -1112,6 +1310,7 @@ export const useAppStore = defineStore('app', () => {
     applyImport,
     getMonthHeatmap,
     getMonthlyReview,
+    getMonthlyCompanion,
     getShareCardData,
     claimAutoReviewMonth,
     reviewMonths,

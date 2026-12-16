@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 
 import { ACHIEVEMENT_DECORATIONS } from '@/config/achievements'
 import { DECORATIONS, FEAST_GRANTS, findFood } from '@/config/commerce'
+import { PETS_COPY } from '@/constants/copy'
 import { STAGE_FORMS, STAGE_LABELS } from '@/constants/score'
 import { ROUTE_PATHS } from '@/constants/tabs'
 import {
@@ -13,6 +14,7 @@ import {
   type AchievementView,
 } from '@/domain/achievements'
 import { ECONOMY } from '@/domain/economy'
+import { findPetRole } from '@/domain/petRoles'
 import { useAppStore } from '@/stores/useAppStore'
 import PetAvatar from '@/ui/components/PetAvatar.vue'
 import SectionCard from '@/ui/components/SectionCard.vue'
@@ -22,6 +24,14 @@ const app = useAppStore()
 const router = useRouter()
 const { show } = useFeedback()
 const projection = computed(() => app.projection)
+
+/** 伙伴分区：解锁状态与累计天数门槛，切换只换外观 */
+const roleCards = computed(() =>
+  app.companionProfiles.map((profile) => ({
+    ...profile,
+    unlockDays: findPetRole(profile.roleId)?.unlockDays ?? 0,
+  })),
+)
 
 /** 阶段形态在首屏下方：滚到附近再挂载 4 只宠物，避免首次进入图鉴时集中生成 SVG */
 const stagesSentinel = ref<HTMLElement | null>(null)
@@ -264,6 +274,7 @@ async function toggleEquip(decorationId: string) {
           <div class="stage-card__art">
             <PetAvatar
               v-if="stagesVisible"
+              :role="app.activeRole"
               :mood="stage.unlocked ? projection.mood : 'normal'"
               :stage-index="stage.index"
               size="md"
@@ -281,6 +292,37 @@ async function toggleEquip(decorationId: string) {
             {{ stage.label }} · {{ stage.days }} 天 · 亲密度 {{ stage.intimacy }}
           </p>
           <p class="stage-card__desc">{{ stage.summary }}</p>
+        </li>
+      </ul>
+    </SectionCard>
+
+    <SectionCard :title="PETS_COPY.codexTitle" :subtitle="PETS_COPY.codexHint">
+      <ul class="role-grid">
+        <li
+          v-for="role in roleCards"
+          :key="role.roleId"
+          class="role-card"
+          :class="{ 'role-card--locked': !role.unlocked, 'role-card--current': role.current }"
+        >
+          <PetAvatar
+            v-if="stagesVisible"
+            :role="role.roleId"
+            mood="normal"
+            :stage-index="projection.stageIndex"
+            size="md"
+          />
+          <div v-else class="stage-card__art-skeleton" aria-hidden="true" />
+          <p class="role-card__name">
+            {{ role.name }}
+            <span v-if="role.current" class="stage-card__badge">在场</span>
+          </p>
+          <p class="role-card__meta">
+            <template v-if="role.unlocked">
+              {{ PETS_COPY.codexOwned }} ·
+              {{ PETS_COPY.togetherDays(role.togetherDays) }}
+            </template>
+            <template v-else>{{ PETS_COPY.codexLocked(role.unlockDays) }}</template>
+          </p>
         </li>
       </ul>
     </SectionCard>
@@ -895,5 +937,49 @@ async function toggleEquip(decorationId: string) {
   color: #696b6f;
   font-size: 11px;
   line-height: 1.6;
+}
+
+.role-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.role-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 8px;
+  border: 1px solid #e4e6eb;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.role-card--current {
+  border-color: #07c160;
+}
+
+.role-card--locked :deep(.pet-avatar) {
+  opacity: 0.22;
+}
+
+.role-card__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #323233;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.role-card__meta {
+  margin: 0;
+  color: #696b6f;
+  font-size: 11px;
 }
 </style>

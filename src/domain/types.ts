@@ -38,6 +38,25 @@ export interface Habit {
 
 export type Mood = 'happy' | 'normal' | 'down' | 'sad'
 
+/** 宠物角色 id：与 petRoles.ts 的注册表一一对应 */
+export type PetRoleId = 'mochi' | 'seal' | 'bird' | 'snake'
+
+/**
+ * 伙伴档案：一只宠物的身份与情感记录。
+ * 只记录、不改判；所有成长数值仍在账号级账本里（见 companions.ts）。
+ */
+export interface Companion {
+  /** 沿用原 pet.id，伙伴一号与老数据同一身份 */
+  id: string
+  roleId: PetRoleId
+  name: string
+  /** 见面日：老用户取原 pet.createdAt */
+  metAt: ISODateTime
+  /** 在场主宠标记；同一时刻只有一只为 true */
+  active: boolean
+}
+
+
 /** 星星收入/支出原因；decorationPurchase 走独立事件，这里只记录收入与历史兑换 */
 export type StarReason = 'stageUp' | 'streak7' | 'streak30' | 'days100' | 'redeem'
 
@@ -168,6 +187,16 @@ export type AppEvent =
       action: 'rename' | 'stroke' | 'restock'
       createdAt: ISODateTime
     }
+  | {
+      id: string
+      kind: 'petSwitch'
+      /** 换班发生的日期；档案与月报归属按它重放 */
+      date: LocalDate
+      from: PetRoleId
+      to: PetRoleId
+      createdAt: ISODateTime
+    }
+
 
 export interface Settings {
   reminderEnabled: boolean
@@ -175,6 +204,9 @@ export interface Settings {
   reminderTime: string
   lastReminderScheduledFor?: LocalDate
   petName: string
+  /** 在场主宠；缺省按糯米，老数据兼容 */
+  activeRoleId?: PetRoleId
+
   theme: 'system' | 'light' | 'dark'
   lastExportAt?: ISODateTime
   lastBackupAt?: ISODateTime

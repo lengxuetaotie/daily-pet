@@ -93,6 +93,15 @@ describe('appRepo', () => {
     await repository.replaceAll(
       {
         pet: nextPet,
+        companions: [
+          {
+            id: nextPet.id,
+            roleId: 'mochi',
+            name: nextPet.name,
+            metAt: nextPet.createdAt,
+            active: true,
+          },
+        ],
         habits: [makeHabit('habit-2', 0)],
         settings: {
           reminderEnabled: false,
@@ -121,6 +130,15 @@ describe('appRepo', () => {
       await repository.replaceAll(
         {
           pet: makePet(),
+          companions: [
+            {
+              id: 'pet-1',
+              roleId: 'mochi',
+              name: '糯米',
+              metAt: '2026-12-01T08:00:00+08:00',
+              active: true,
+            },
+          ],
           habits: [],
           settings: {
             reminderEnabled: false,

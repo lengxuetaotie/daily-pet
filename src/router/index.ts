@@ -34,6 +34,12 @@ const router = createRouter({
       meta: { title: '图鉴', hideTabBar: true },
     },
     {
+      path: ROUTE_PATHS.pets,
+      name: 'pets',
+      component: () => import('@/ui/views/pets/PetsView.vue'),
+      meta: { title: '我的伙伴', hideTabBar: true },
+    },
+    {
       path: ROUTE_PATHS.onboarding,
       name: 'onboarding',
       component: () => import('@/ui/views/onboarding/OnboardingView.vue'),

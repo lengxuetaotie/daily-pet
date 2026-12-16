@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { useFeedback } from '@/ui/composables/useFeedback'
 
-const { message } = useFeedback()
+const { message, hide } = useFeedback()
+
+function runAction() {
+  const action = message.value?.action
+  hide()
+  action?.handler()
+}
 </script>
 
 <template>
@@ -13,7 +19,15 @@ const { message } = useFeedback()
       :class="`app-feedback--${message.type}`"
       role="status"
     >
-      {{ message.text }}
+      <span class="app-feedback__text">{{ message.text }}</span>
+      <button
+        v-if="message.action"
+        class="app-feedback__action"
+        type="button"
+        @click="runAction"
+      >
+        {{ message.action.label }}
+      </button>
     </div>
   </Transition>
 </template>
@@ -24,6 +38,9 @@ const { message } = useFeedback()
   top: calc(18px + env(safe-area-inset-top));
   left: 50%;
   z-index: 3000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   max-width: min(88vw, 420px);
   padding: 10px 18px;
   border-radius: 999px;
@@ -35,6 +52,25 @@ const { message } = useFeedback()
   text-align: center;
   transform: translateX(-50%);
   backdrop-filter: blur(6px);
+}
+
+.app-feedback__text {
+  flex: 1;
+}
+
+.app-feedback__action {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.app-feedback__action:active {
+  background: rgba(255, 255, 255, 0.18);
 }
 
 .app-feedback--success {

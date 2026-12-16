@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 
 import { ACHIEVEMENT_DECORATIONS, decorationHasEntrance, findAnyDecoration } from '@/config/achievements'
 import { DECORATIONS } from '@/config/commerce'
-import { resolveMoodCopy, PET_COPY } from '@/constants/copy'
+import { resolveMoodCopy, PET_COPY, PETS_COPY } from '@/constants/copy'
 import { MOOD_LABELS, STAGE_LABELS } from '@/constants/score'
 import { ROUTE_PATHS } from '@/constants/tabs'
 import { diffDays } from '@/domain/calendar'
@@ -18,7 +18,7 @@ import StatTile from '@/ui/components/StatTile.vue'
 const app = useAppStore()
 const router = useRouter()
 const projection = computed(() => app.projection)
-const petName = computed(() => app.pet?.name ?? app.settings.petName)
+const petName = computed(() => app.petName)
 
 const allDecorations = [...DECORATIONS, ...ACHIEVEMENT_DECORATIONS]
 const ownedDecorations = computed(() =>
@@ -104,6 +104,14 @@ function goCodex() {
   void router.push(ROUTE_PATHS.codex)
 }
 
+function goPets() {
+  void router.push(ROUTE_PATHS.pets)
+}
+
+const ownedCompanions = computed(
+  () => app.companionProfiles.filter((profile) => profile.unlocked).length,
+)
+
 async function handleStroke() {
   await app.strokePet()
 }
@@ -115,12 +123,20 @@ async function handleStroke() {
       <p class="page__eyebrow">{{ PET_COPY.eyebrow }}</p>
       <h1 class="page__title">{{ petName }}</h1>
       <p class="page__subtitle">{{ stageText }} · {{ lastCheckinText }}</p>
+      <button class="pet-switch" type="button" @click="goPets">
+        <van-icon name="friends-o" />
+        <span>{{ PETS_COPY.entry }}</span>
+        <span class="pet-switch__meta">
+          {{ PETS_COPY.entryMeta(ownedCompanions, app.companionProfiles.length) }}
+        </span>
+      </button>
     </header>
 
     <SectionCard :padded="false">
       <div class="pet-hero">
         <button class="pet-hero__tap" type="button" aria-label="摸摸它" @click="handleStroke">
           <PetAvatar
+            :role="app.activeRole"
             :mood="projection.mood"
             :stage-index="projection.stageIndex"
             :decoration="projection.equippedDecoration"
@@ -436,5 +452,23 @@ async function handleStroke() {
 
 .deco-chip--equipped {
   box-shadow: inset 0 0 0 1px rgba(7, 193, 96, 0.35);
+}
+
+.pet-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border: 1px solid #e4e6eb;
+  border-radius: 999px;
+  background: #fff;
+  color: #323233;
+  font-size: 12px;
+}
+
+.pet-switch__meta {
+  color: #696b6f;
+  font-size: 11px;
 }
 </style>

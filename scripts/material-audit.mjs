@@ -15,6 +15,8 @@ const BASE = 'http://127.0.0.1:4173'
 const VIEWPORT = { width: 390, height: 844 }
 const DPR = 3
 const SIZES = [140, 88, 60, 48]
+/** 四个角色逐个审计：0.8.0 起 C1/C2/C3 与团子共用同一套材质栈 */
+const ROLES = ['mochi', 'seal', 'bird', 'snake']
 const MOODS = [
   { mood: 'happy', cutoff: '2026-12-15' },
   { mood: 'normal', cutoff: '2026-12-14' },
@@ -188,73 +190,80 @@ const browser = await chromium.launch({
   args: ['--disable-dev-shm-usage'],
 })
 
-const result = { viewport: VIEWPORT, dpr: DPR, moods: {} }
+const result = { viewport: VIEWPORT, dpr: DPR, roles: {} }
 
 try {
-  for (const { mood, cutoff } of MOODS) {
-    const context = await browser.newContext({
-      viewport: VIEWPORT,
-      screen: VIEWPORT,
-      deviceScaleFactor: DPR,
-      isMobile: true,
-      hasTouch: true,
-      locale: 'zh-CN',
-      timezoneId: 'Asia/Shanghai',
-    })
-    const page = await context.newPage()
-    await seedDatabase(page, BASE, truncateSeed(buildSeed(), cutoff))
-    await page.goto(`${BASE}/#/pet`)
-    // 种子写入的是 IndexedDB，SPA 启动时已读过空库，必须整页重载才会重放事件
-    await page.reload()
-    await page.waitForSelector('.pet-avatar .pet-art', { timeout: 30000 })
-    await page.waitForTimeout(900)
-    const entry = {
-      renderedMood: await page.evaluate(
-        () => document.querySelector('.pet-hero__mood')?.textContent ?? null,
-      ),
-      lastCheckin: await page.evaluate(
-        () => document.querySelector('.page__subtitle')?.textContent ?? null,
-      ),
-      primitives: await page.evaluate(() => {
-        const svg = document.querySelector('.pet-avatar .pet-art')
-        const defs = svg.querySelector('defs')
-        const defsCount = defs ? defs.querySelectorAll('*').length : 0
-        const total = svg.querySelectorAll('*').length
-        return {
-          total,
-          defs: defsCount,
-          drawn: total - defsCount,
-          filters: svg.querySelectorAll('filter').length,
-          turbulence: svg.querySelectorAll('feTurbulence').length,
-          masks: svg.querySelectorAll('mask').length,
-        }
-      }),
-      tiers: {},
-    }
-
-    for (const size of SIZES) {
-      await page.evaluate((value) => {
-        const avatar = document.querySelector('.pet-avatar')
-        if (avatar) avatar.style.setProperty('--pet-size', `${value}px`)
-      }, size)
-      await page.addStyleTag({
-        content:
-          '*{background:transparent !important;box-shadow:none !important;} .pet-avatar__badge{display:none !important}',
+  for (const role of ROLES) {
+    result.roles[role] = {}
+    for (const { mood, cutoff } of MOODS) {
+      const context = await browser.newContext({
+        viewport: VIEWPORT,
+        screen: VIEWPORT,
+        deviceScaleFactor: DPR,
+        isMobile: true,
+        hasTouch: true,
+        locale: 'zh-CN',
+        timezoneId: 'Asia/Shanghai',
       })
-      await page.waitForTimeout(400)
-      const avatar = page.locator('.pet-avatar').first()
-      await avatar.scrollIntoViewIfNeeded()
-      const box = await avatar.boundingBox()
-      const shot = await avatar.screenshot({ omitBackground: true, animations: 'disabled' })
-      const png = decodePng(shot)
-      entry.tiers[size] = {
-        box: { w: Number(box.width.toFixed(1)), h: Number(box.height.toFixed(1)) },
-        png: { w: png.width, h: png.height },
-        ...analyze(png),
+      const page = await context.newPage()
+      await seedDatabase(page, BASE, truncateSeed(buildSeed(role), cutoff))
+      await page.goto(`${BASE}/#/pet`)
+      // 种子写入的是 IndexedDB，SPA 启动时已读过空库，必须整页重载才会重放事件
+      await page.reload()
+      await page.waitForSelector('.pet-avatar .pet-art', { timeout: 30000 })
+      await page.waitForTimeout(900)
+      const entry = {
+        renderedRole: await page.evaluate(() => {
+          const svg = document.querySelector('.pet-avatar .pet-art')
+          return svg?.className?.baseVal ?? null
+        }),
+        renderedMood: await page.evaluate(
+          () => document.querySelector('.pet-hero__mood')?.textContent ?? null,
+        ),
+        lastCheckin: await page.evaluate(
+          () => document.querySelector('.page__subtitle')?.textContent ?? null,
+        ),
+        primitives: await page.evaluate(() => {
+          const svg = document.querySelector('.pet-avatar .pet-art')
+          const defs = svg.querySelector('defs')
+          const defsCount = defs ? defs.querySelectorAll('*').length : 0
+          const total = svg.querySelectorAll('*').length
+          return {
+            total,
+            defs: defsCount,
+            drawn: total - defsCount,
+            filters: svg.querySelectorAll('filter').length,
+            turbulence: svg.querySelectorAll('feTurbulence').length,
+            masks: svg.querySelectorAll('mask').length,
+          }
+        }),
+        tiers: {},
       }
+
+      for (const size of SIZES) {
+        await page.evaluate((value) => {
+          const avatar = document.querySelector('.pet-avatar')
+          if (avatar) avatar.style.setProperty('--pet-size', `${value}px`)
+        }, size)
+        await page.addStyleTag({
+          content:
+            '*{background:transparent !important;box-shadow:none !important;} .pet-avatar__badge{display:none !important}',
+        })
+        await page.waitForTimeout(400)
+        const avatar = page.locator('.pet-avatar').first()
+        await avatar.scrollIntoViewIfNeeded()
+        const box = await avatar.boundingBox()
+        const shot = await avatar.screenshot({ omitBackground: true, animations: 'disabled' })
+        const png = decodePng(shot)
+        entry.tiers[size] = {
+          box: { w: Number(box.width.toFixed(1)), h: Number(box.height.toFixed(1)) },
+          png: { w: png.width, h: png.height },
+          ...analyze(png),
+        }
+      }
+      result.roles[role][mood] = entry
+      await context.close()
     }
-    result.moods[mood] = entry
-    await context.close()
   }
 } finally {
   await browser.close()

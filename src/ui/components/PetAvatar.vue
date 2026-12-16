@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { Mood } from '@/domain/types'
-import PetStageArt from '@/ui/components/PetStageArt.vue'
+import type { Mood, PetRoleId } from '@/domain/types'
+import PetArt from '@/ui/components/PetArt.vue'
 import { PET_CRAFT } from '@/ui/theme/tokens'
 
 const props = withDefaults(
   defineProps<{
     mood: Mood
     stageIndex: number
+    /** 角色 id：默认糯米，切换后由调用方传入在场主宠 */
+    role?: PetRoleId
     size?: 'sm' | 'md' | 'lg'
     /** 当前佩戴的装饰 id */
     decoration?: string | null
@@ -17,7 +19,7 @@ const props = withDefaults(
     /** 传说装饰的专属入场动作 */
     entrance?: boolean
   }>(),
-  { size: 'md', decoration: null, effect: 'none', entrance: false },
+  { size: 'md', role: 'mochi', decoration: null, effect: 'none', entrance: false },
 )
 
 const classes = computed(() => [
@@ -52,9 +54,10 @@ const breathStyle = computed<Record<string, string>>(() => {
   >
     <span class="pet-avatar__aura" />
     <span class="pet-avatar__breath" :style="breathStyle">
-      <PetStageArt
+      <PetArt
         class="pet-avatar__art"
         :class="artClasses"
+        :role="role"
         :stage-index="stageIndex"
         :mood="mood"
         :decoration="decoration"

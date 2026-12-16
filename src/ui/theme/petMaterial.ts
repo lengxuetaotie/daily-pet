@@ -176,7 +176,16 @@ export function petStarPath(cx: number, cy: number, size: number): string {
   ].join(' ')
 }
 
-export function petMaterialGeometry(stage: PetStageLook): PetMaterialGeometry {
+/**
+ * S1 的线高光 / 点高光尺寸是按 33 单位的本体调的。
+ * 小一号的角色（C1 阶段 1 只有 24）要按 rx 等比收敛，否则同样的绝对宽度会占更大面积、
+ * 把过曝红线顶穿；这是「相对面积不变」的最小修正，不新增参数。
+ */
+export function petMaterialScale(frame: { rx: number }): number {
+  return Math.min(1, Math.max(0.7, frame.rx / 33))
+}
+
+export function petMaterialGeometry(stage: PetStageLook, scale = 1): PetMaterialGeometry {
   const { rx, ry, cy } = stage
   const cx = PET_CENTER_X
   const glazeStart = { x: cx - 0.86 * rx, y: cy - 0.18 * ry }
@@ -201,7 +210,7 @@ export function petMaterialGeometry(stage: PetStageLook): PetMaterialGeometry {
       d: `M ${fx(glazeStart.x)} ${fx(glazeStart.y)} Q ${fx(glazeCtrl.x)} ${fx(glazeCtrl.y)} ${fx(glazeEnd.x)} ${fx(glazeEnd.y)}`,
       from: glazeStart,
       to: glazeEnd,
-      width: 3.6,
+      width: 3.6 * scale,
     },
     warm: {
       d: `M ${fx(warmStart.x)} ${fx(warmStart.y)} Q ${fx(warmCtrl.x)} ${fx(warmCtrl.y)} ${fx(warmEnd.x)} ${fx(warmEnd.y)}`,
@@ -213,8 +222,8 @@ export function petMaterialGeometry(stage: PetStageLook): PetMaterialGeometry {
     middleFuzz: petScallopRingPath(stage, 1.2, 0.8, 0.6),
     reflection: { transform: 'translate(0,208) scale(1,-1)', maskY: 104, maskHeight: 14 },
     glints: [
-      { d: petStarPath(cx - 0.55 * rx, cy - 0.5 * ry, 2.6), opacity: 0.95 },
-      { d: petStarPath(cx + 0.45 * rx, cy - 0.3 * ry, 1.8), opacity: 0.8 },
+      { d: petStarPath(cx - 0.55 * rx, cy - 0.5 * ry, 2.6 * scale), opacity: 0.95 },
+      { d: petStarPath(cx + 0.45 * rx, cy - 0.3 * ry, 1.8 * scale), opacity: 0.8 },
     ],
   }
 }
@@ -333,16 +342,20 @@ export interface PetMaterialPixelStats {
 /**
  * 用与组件同一套几何和透明度合成身体区域像素，统计明暗分布。
  * 采样步长 0.5 单位（140px 档 1 单位 ≈ 1.17px），足以判定面积占比。
+ * `frame` 供多角色复用：传入角色的主帧即可，几何公式本身不改。
  */
 export function petMaterialPixelStats(
   stageIndex: number,
   mood: PetMood,
   cfg: PetMaterialConfig = PET_MATERIAL,
+  frame?: PetStageLook,
 ): PetMaterialPixelStats {
-  const stage = resolvePetStage(stageIndex)
+  const stage = frame ?? resolvePetStage(stageIndex)
   // 验收口径固定在最亮的大档，避免小档位漏检
   const layers = petMaterialLayers(140, mood, cfg)
-  const geo = petMaterialGeometry(stage)
+  // 角色帧比团子小的时候，线高光 / 点高光按同一比例收敛（相对面积不变）
+  const scale = frame ? petMaterialScale(stage) : 1
+  const geo = petMaterialGeometry(stage, scale)
   const palette = PET_MOOD_PALETTES[mood]
   const stops = layers.bodyGradient
     ? PET_MATERIAL_COLORS.bodyStops
@@ -373,7 +386,7 @@ export function petMaterialPixelStats(
   const glintSpots = geo.glints.map((glint, index) => ({
     cx: index === 0 ? PET_CENTER_X - 0.55 * stage.rx : PET_CENTER_X + 0.45 * stage.rx,
     cy: index === 0 ? stage.cy - 0.5 * stage.ry : stage.cy - 0.3 * stage.ry,
-    r: index === 0 ? 2.6 : 1.8,
+    r: (index === 0 ? 2.6 : 1.8) * scale,
     opacity: glint.opacity,
   }))
 

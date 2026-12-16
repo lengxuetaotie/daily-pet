@@ -406,6 +406,37 @@ export const PET_COPY = {
   forecastUnknown: '再攒两天数据就能估算，它说它不着急（其实很急）。',
 } as const
 
+/** 伙伴（多宠物）：一条账本、多只陪伴，换宠不改任何数值 */
+export const PETS_COPY = {
+  eyebrow: '伙伴',
+  title: '我的伙伴',
+  subtitle: '成长账本共用：累计天数、亲密度、阶段、星星与成就都不随换宠改变。',
+  entry: '换一只陪你',
+  entryMeta: (owned: number, total: number) => `已解锁 ${owned}/${total} 只`,
+  current: '在场',
+  locked: '未解锁',
+  unlockAt: (days: number) => `累计打卡 ${days} 天解锁`,
+  togetherDays: (days: number) => `一起走过 ${days} 天`,
+  feedCount: (count: number) => `喂过 ${count} 顿`,
+  maxStage: (stage: number) => `见过最高阶段 ${stage}`,
+  moodSame: '今天所有伙伴同一心情档，只有在场的那只会说话。',
+  renameTitle: '给它改个名字',
+  renameLabel: '名字',
+  renamePlaceholder: '最多 8 个字',
+  renameInvalid: '名字不能为空，最多 8 个字',
+  renameSaved: (name: string) => `以后就叫${name}了`,
+  switchToast: (name: string) => `现在是${name}陪你`,
+  switchUndo: '换回',
+  switchUndone: (name: string) => `换回${name}了`,
+  switchSame: '它已经在场了',
+  switchLocked: (name: string, days: number) => `${name}还要累计打卡 ${days} 天`,
+  shareHint: '月报与分享图取「当月在场最久」的伙伴。',
+  codexTitle: '伙伴',
+  codexHint: '累计天数解锁，换宠不改任何数值',
+  codexOwned: '已解锁',
+  codexLocked: (days: number) => `累计 ${days} 天`,
+} as const
+
 /** 进阶仪式：光效期间只出现极短的两行字 */
 export const STAGE_UP_COPY = {
   badge: '阶段解锁',

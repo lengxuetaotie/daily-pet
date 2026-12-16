@@ -10,7 +10,7 @@ import { ROUTE_PATHS } from '@/constants/tabs'
 import type { ShareCardData } from '@/domain/shareCard'
 import { savePngFile } from '@/platform'
 import { useAppStore } from '@/stores/useAppStore'
-import PetStageArt from '@/ui/components/PetStageArt.vue'
+import PetArt from '@/ui/components/PetArt.vue'
 import ShareCard from '@/ui/components/ShareCard.vue'
 import { useFeedback } from '@/ui/composables/useFeedback'
 import { renderShareCard, shareCardFileName } from '@/ui/share/renderShareCard'
@@ -29,7 +29,17 @@ const review = computed(() => (available.value ? app.getMonthlyReview(monthKey.v
 const fullReview = computed(() => (review.value?.kind === 'full' ? review.value : null))
 const isAuto = computed(() => route.query.auto === '1')
 
-const petName = computed(() => app.pet?.name ?? app.settings.petName)
+/** 月报归属：当月在场最久的伙伴，不是当前在场那只 */
+const monthlyCompanion = computed(() =>
+  monthKey.value ? app.getMonthlyCompanion(monthKey.value) : null,
+)
+const coverRole = computed(() => monthlyCompanion.value?.roleId ?? app.activeRole)
+const petName = computed(() => {
+  const roleId = monthlyCompanion.value?.roleId
+  return (
+    app.companions.find((companion) => companion.roleId === roleId)?.name ?? app.petName
+  )
+})
 const tagline = computed(() => REVIEW_COPY.taglines[app.projection.mood])
 const topFoodName = computed(() => findFood(fullReview.value?.topFoodId)?.name ?? null)
 
@@ -60,7 +70,7 @@ async function saveShare() {
 
   saving.value = true
   try {
-    const dataUrl = renderShareCard(data).toDataURL('image/png')
+    const dataUrl = renderShareCard(data, coverRole.value).toDataURL('image/png')
     const result = await savePngFile(shareCardFileName(data.month), dataUrl)
     if (result === 'saved') show('分享图已保存')
     else if (result === 'failed') show('保存失败，请重试', 'error')
@@ -99,8 +109,9 @@ function startToday() {
         <h1 class="screen__title">
           {{ petName }}现在是「{{ STAGE_LABELS[fullReview.stageEnd] }}」
         </h1>
-        <PetStageArt
+        <PetArt
           class="screen__pet"
+          :role="coverRole"
           :stage-index="fullReview.stageEnd"
           :mood="app.projection.mood"
           :decoration="app.projection.equippedDecoration"
@@ -214,8 +225,9 @@ function startToday() {
     </div>
 
     <div v-if="review?.kind === 'light'" class="review__light">
-      <PetStageArt
+      <PetArt
         class="screen__pet"
+        :role="app.activeRole"
         :stage-index="app.projection.stageIndex"
         :mood="app.projection.mood"
         :decoration="app.projection.equippedDecoration"
@@ -231,7 +243,7 @@ function startToday() {
       <div class="share-panel">
         <h2 class="share-panel__title">{{ REVIEW_COPY.shareTitle }}</h2>
         <p class="share-panel__hint">{{ REVIEW_COPY.shareHint }}</p>
-        <ShareCard v-if="shareData" :data="shareData" />
+        <ShareCard v-if="shareData" :data="shareData" :role="coverRole" />
         <van-cell center :title="REVIEW_COPY.petNameToggle" :label="REVIEW_COPY.petNameOff">
           <template #right-icon>
             <van-switch v-model="includePetName" size="20" />

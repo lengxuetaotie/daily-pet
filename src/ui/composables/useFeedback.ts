@@ -2,10 +2,17 @@ import { ref } from 'vue'
 
 export type FeedbackType = 'success' | 'error' | 'info'
 
+export interface FeedbackAction {
+  label: string
+  handler: () => void
+}
+
 export interface FeedbackMessage {
   id: number
   text: string
   type: FeedbackType
+  /** 可撤销 toast：换宠后 3 秒内可一键换回 */
+  action?: FeedbackAction
 }
 
 const message = ref<FeedbackMessage | null>(null)
@@ -20,14 +27,20 @@ export function useFeedback() {
     message.value = null
   }
 
-  function show(text: string, type: FeedbackType = 'success') {
+  function show(
+    text: string,
+    type: FeedbackType = 'success',
+    options: { action?: FeedbackAction; duration?: number } = {},
+  ) {
     if (timer !== undefined) window.clearTimeout(timer)
     seed += 1
-    message.value = { id: seed, text, type }
+    message.value = { id: seed, text, type, action: options.action }
+    // 带撤销按钮时多留 1.6 秒，给手指反应时间；无动作沿用 2400ms
+    const duration = options.duration ?? (options.action ? 4000 : 2400)
     timer = window.setTimeout(() => {
       message.value = null
       timer = undefined
-    }, 2400)
+    }, duration)
   }
 
   return { message, show, hide }

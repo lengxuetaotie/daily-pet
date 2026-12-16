@@ -9,6 +9,8 @@ export const ROUTE_PATHS = {
   shop: '/shop',
   /** 图鉴同为养成页子页 */
   codex: '/codex',
+  /** 伙伴（多宠物）也是养成页子页，不占底部 Tab */
+  pets: '/pets',
   /** 首次引导：全屏流程，不显示底部 Tab */
   onboarding: '/onboarding',
 } as const

@@ -28,7 +28,7 @@ function iso(date, hour, minute = 0) {
   return `${date}T${pad(hour)}:${pad(minute)}:00+08:00`
 }
 
-export function buildSeed() {
+export function buildSeed(roleId = 'mochi') {
   const events = []
   let seq = 0
   const push = (event) => {
@@ -101,15 +101,28 @@ export function buildSeed() {
     createdAt: iso(dateKey(new Date(start)), 7, 1),
   })
 
+  // 四个伙伴全部补发（120 天足够解锁），当前在场由 roleId 指定：
+  // 材质审计要能逐个角色截图，不能只测默认的糯米。
+  const ROLE_NAMES = { mochi: '豆包', seal: '布丁', bird: '啾啾', snake: '芝麻' }
+  const companions = Object.keys(ROLE_NAMES).map((id) => ({
+    id: `companion-${id}`,
+    roleId: id,
+    name: ROLE_NAMES[id],
+    metAt: '2026-08-18T07:30:00+08:00',
+    active: id === roleId,
+  }))
+
   return {
-    pet: { id: 'pet-seed', name: '豆包', createdAt: '2026-08-18T07:30:00+08:00' },
+    pet: { id: 'companion-mochi', name: '豆包', createdAt: '2026-08-18T07:30:00+08:00' },
+    companions,
     habits: HABITS,
     settings: {
       reminderEnabled: false,
       reminderTime: '21:00',
-      petName: '豆包',
+      petName: ROLE_NAMES[roleId],
+      activeRoleId: roleId,
       theme: 'system',
-      schemaVersion: 3,
+      schemaVersion: 4,
       lastSeenDate: '2026-12-15',
     },
     events,
@@ -160,6 +173,7 @@ export async function seedDatabase(page, base, seed) {
       for (const event of data.events) events.put(event)
       const snapshot = tx.objectStore('snapshot')
       snapshot.put({ key: 'pet', value: data.pet })
+      snapshot.put({ key: 'companions', value: data.companions ?? [] })
       snapshot.put({ key: 'habits', value: data.habits })
       snapshot.put({ key: 'settings', value: data.settings })
       const meta = tx.objectStore('meta')

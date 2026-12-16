@@ -7,6 +7,8 @@ import { validateSnapshotEnvelope, verifyEnvelopeChecksum } from './validate'
 
 export interface ImportPreview {
   petName: string
+  /** 伙伴数量：导入预览必须显示，避免用户不知道会覆盖角色数据 */
+  companionCount: number
   habitCount: number
   eventCount: number
   checkinDays: number
@@ -39,6 +41,8 @@ const KNOWN_KINDS = new Set<AppEvent['kind']>([
   'decorationEquip',
   'habitProgress',
   'onboardingComplete',
+  'interaction',
+  'petSwitch',
 ])
 
 function keepKnownEvents(events: readonly AppEvent[]): AppEvent[] {
@@ -86,13 +90,15 @@ export async function prepareImport(raw: string, today: LocalDate): Promise<Impo
       data: { ...migrated.data, events },
       preview: {
         petName: migrated.data.pet.name,
+        companionCount: migrated.data.companions.length,
         habitCount: migrated.data.habits.filter((habit) => habit.archivedAt === null).length,
         eventCount: events.length,
         checkinDays: projection.totalCheckinDays,
         intimacy: projection.intimacy,
         stageCount: projection.reachedStageCount,
         exportedAt: migrated.exportedAt,
-        schemaVersion: migrated.schemaVersion,
+        // 展示文件本身的版本（迁移前的版本号），迁移结果写进 data 即可
+        schemaVersion: envelope.schemaVersion,
         appVersion: migrated.appVersion,
       },
       warnings,

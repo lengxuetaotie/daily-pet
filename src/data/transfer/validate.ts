@@ -5,6 +5,7 @@ import {
   isHabitType,
   isValidHabitTarget,
 } from '@/domain/habits'
+import { isPetRoleId } from '@/domain/petRoles'
 import { isValidReminderTime, SCHEMA_VERSION } from '@/domain/settings'
 import type { Mood } from '@/domain/types'
 
@@ -39,6 +40,7 @@ const KNOWN_EVENT_KINDS = new Set([
   'habitProgress',
   'onboardingComplete',
   'interaction',
+  'petSwitch',
 ])
 const MOODS = new Set<Mood>(['happy', 'normal', 'down', 'sad'])
 const GRANT_SOURCES = new Set(['onboarding', 'milestone', 'evolution'])
@@ -94,11 +96,60 @@ export function validateSnapshotEnvelope(value: unknown): ValidationResult {
   }
 
   validatePet(data.pet, errors)
+  validateCompanions(data.companions, data.pet, errors)
   const habitIds = validateHabits(data.habits, errors)
   validateEvents(data.events, habitIds, errors)
   validateSettings(data.settings, errors)
 
   return { ok: errors.length === 0, errors }
+}
+
+/**
+ * 伙伴列表：v4 起必须导出；v1–v3 缺失时由 migrate 补成单伙伴。
+ * 角色 id 必须来自注册表，同一只不能出现两次。
+ */
+function validateCompanions(value: unknown, pet: unknown, errors: string[]): void {
+  if (value === undefined) return
+  if (!Array.isArray(value)) {
+    errors.push('companions 必须是数组')
+    return
+  }
+
+  const ids = new Set<string>()
+  const roles = new Set<string>()
+  let activeCount = 0
+  value.forEach((companion, index) => {
+    if (!isRecord(companion)) {
+      errors.push(`companions[${index}] 格式错误`)
+      return
+    }
+    if (!isNonEmptyString(companion.id)) {
+      errors.push(`companions[${index}].id 非法`)
+      return
+    }
+    if (ids.has(companion.id)) errors.push(`伙伴 id 重复：${companion.id}`)
+    ids.add(companion.id)
+
+    if (!isPetRoleId(companion.roleId)) {
+      errors.push(`companions[${index}].roleId 非法`)
+    } else if (roles.has(companion.roleId)) {
+      errors.push(`伙伴角色重复：${companion.roleId}`)
+    } else {
+      roles.add(companion.roleId)
+    }
+    if (!isNonEmptyString(companion.name)) errors.push(`companions[${index}].name 非法`)
+    if (!isNonEmptyString(companion.metAt)) errors.push(`companions[${index}].metAt 非法`)
+    if (typeof companion.active !== 'boolean') {
+      errors.push(`companions[${index}].active 非法`)
+    } else if (companion.active) {
+      activeCount += 1
+    }
+  })
+
+  if (activeCount > 1) errors.push('同一时刻只能有一只伙伴在场')
+  if (value.length > 0 && isRecord(pet) && isNonEmptyString(pet.id) && !ids.has(pet.id)) {
+    errors.push('pet 与伙伴列表的主宠身份不一致')
+  }
 }
 
 function validatePet(value: unknown, errors: string[]): void {
@@ -368,6 +419,14 @@ function validateEvents(value: unknown, habitIds: Set<string>, errors: string[])
         }
         break
       }
+      case 'petSwitch': {
+        if (!isPetRoleId(event.from) || !isPetRoleId(event.to)) {
+          errors.push(`events[${index}] 引用了未知宠物角色`)
+        } else if (event.from === event.to) {
+          errors.push(`events[${index}] 切换前后是同一只`)
+        }
+        break
+      }
     }
   })
 }
@@ -380,6 +439,11 @@ function validateSettings(value: unknown, errors: string[]): void {
   if (typeof value.reminderEnabled !== 'boolean') errors.push('settings.reminderEnabled 非法')
   if (!isValidReminderTime(value.reminderTime)) errors.push('settings.reminderTime 非法')
   if (!isNonEmptyString(value.petName)) errors.push('settings.petName 非法')
+  // activeRoleId 为 v4 新增：允许缺失，存在时必须是注册表里的角色
+  if (value.activeRoleId !== undefined && !isPetRoleId(value.activeRoleId)) {
+    errors.push('settings.activeRoleId 非法')
+  }
+
   if (value.theme !== 'system' && value.theme !== 'light' && value.theme !== 'dark') {
     errors.push('settings.theme 非法')
   }

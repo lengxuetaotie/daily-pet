@@ -50,6 +50,15 @@ function makeData(
 ): SnapshotData {
   return {
     pet: { id: 'pet-1', name: '糯米', createdAt: '2026-12-01T08:00:00+08:00' },
+    companions: [
+      {
+        id: 'pet-1',
+        roleId: 'mochi',
+        name: '糯米',
+        metAt: '2026-12-01T08:00:00+08:00',
+        active: true,
+      },
+    ],
     habits,
     events,
     settings,

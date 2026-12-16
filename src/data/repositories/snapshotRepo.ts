@@ -1,4 +1,4 @@
-import type { Habit, ISODateTime, PetState, Settings } from '@/domain/types'
+import type { Companion, Habit, ISODateTime, PetState, Settings } from '@/domain/types'
 
 import { db, type AppDatabase, type BackupRecord, type SnapshotRecord } from '../db'
 
@@ -8,6 +8,8 @@ const MAX_BACKUPS = 3
 export interface SnapshotRepository {
   getPet(): Promise<PetState | null>
   savePet(pet: PetState): Promise<void>
+  getCompanions(): Promise<Companion[]>
+  saveCompanions(companions: Companion[]): Promise<void>
   getHabits(): Promise<Habit[]>
   saveHabits(habits: Habit[]): Promise<void>
   getSettings(): Promise<Settings | null>
@@ -35,6 +37,14 @@ export function createSnapshotRepository(database: AppDatabase): SnapshotReposit
 
     async savePet(pet) {
       await database.snapshot.put({ key: 'pet', value: toPlain(pet) })
+    },
+
+    async getCompanions() {
+      return readValue<Companion[]>(await database.snapshot.get('companions')) ?? []
+    },
+
+    async saveCompanions(companions) {
+      await database.snapshot.put({ key: 'companions', value: toPlain(companions) })
     },
 
     async getHabits() {

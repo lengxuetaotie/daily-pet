@@ -6,7 +6,6 @@ import {
   BACKUP_COPY,
   describeBackupReminder,
   describeHabitGoal,
-  SETTINGS_PET_COPY,
   SETTINGS_REMINDER_COPY,
 } from '@/constants/copy'
 import type { Habit } from '@/domain/types'
@@ -23,10 +22,13 @@ const app = useAppStore()
 const router = useRouter()
 const { show } = useFeedback()
 
-const petNameDraft = ref('')
-const nameDialogVisible = ref(false)
 const timePickerVisible = ref(false)
 const timeDraft = ref<string[]>(['21', '00'])
+
+/** 伙伴页接管改名与换宠：设置里只保留入口与已解锁数量 */
+const ownedCompanionCount = computed(
+  () => app.companionProfiles.filter((profile) => profile.unlocked).length,
+)
 
 const editorVisible = ref(false)
 const editingHabit = ref<Habit | null>(null)
@@ -42,19 +44,8 @@ const archivedHabits = computed(() =>
   app.habits.filter((habit) => habit.archivedAt !== null).sort((a, b) => a.order - b.order),
 )
 
-function openNameDialog() {
-  petNameDraft.value = app.pet?.name ?? app.settings.petName
-  nameDialogVisible.value = true
-}
-
-async function saveName() {
-  const ok = await app.updatePetName(petNameDraft.value)
-  if (!ok) {
-    show(SETTINGS_PET_COPY.renameEmpty, 'error')
-    return
-  }
-  nameDialogVisible.value = false
-  show(SETTINGS_PET_COPY.renameSaved)
+function goPets() {
+  void router.push(ROUTE_PATHS.pets)
 }
 
 async function toggleReminder(value: boolean) {
@@ -251,10 +242,10 @@ function goReview() {
 
     <van-cell-group inset class="settings-group">
       <van-cell
-        title="宠物名字"
-        :value="app.pet?.name ?? app.settings.petName"
+        title="我的伙伴"
+        :value="`${app.petName} · ${ownedCompanionCount} 只`"
         is-link
-        @click="openNameDialog"
+        @click="goPets"
       />
       <van-cell title="当前阶段" :value="`${app.projection.reachedStageCount} / 4 已解锁`" />
       <van-cell
@@ -377,23 +368,6 @@ function goReview() {
       <van-cell title="账号与网络" value="无账号 · 完全离线" />
     </SectionCard>
 
-    <van-dialog
-      v-model:show="nameDialogVisible"
-      :title="SETTINGS_PET_COPY.renameTitle"
-      show-cancel-button
-      confirm-button-text="保存"
-      @confirm="saveName"
-    >
-      <div class="dialog-field">
-        <van-field
-          v-model="petNameDraft"
-          maxlength="8"
-          :placeholder="SETTINGS_PET_COPY.renamePlaceholder"
-        />
-        <p class="dialog-field__hint">{{ SETTINGS_PET_COPY.renameHint }}</p>
-      </div>
-    </van-dialog>
-
     <van-popup v-model:show="timePickerVisible" position="bottom" round safe-area-inset-bottom>
       <van-time-picker
         v-model="timeDraft"
@@ -419,6 +393,9 @@ function goReview() {
         <ul class="import-preview__list">
           <li>
             <span>宠物</span><strong>{{ importPlan.preview.petName }}</strong>
+          </li>
+          <li>
+            <span>伙伴</span><strong>{{ importPlan.preview.companionCount }} 只</strong>
           </li>
           <li>
             <span>启用习惯</span><strong>{{ importPlan.preview.habitCount }} 个</strong>

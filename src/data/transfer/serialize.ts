@@ -1,6 +1,13 @@
 import { toLocalDateKey } from '@/domain/calendar'
 import { SCHEMA_VERSION } from '@/domain/settings'
-import type { AppEvent, Habit, ISODateTime, PetState, Settings } from '@/domain/types'
+import type {
+  AppEvent,
+  Companion,
+  Habit,
+  ISODateTime,
+  PetState,
+  Settings,
+} from '@/domain/types'
 
 import { APP_NAME, APP_VERSION } from '@/constants/app'
 
@@ -9,6 +16,8 @@ export const SNAPSHOT_FORMAT = 'full-snapshot'
 /** 只导出原始事实，不导出亲密度 / 阶段 / 余额等聚合值 */
 export interface SnapshotData {
   pet: PetState
+  /** 伙伴列表 + 切换留痕（事件里的 petSwitch）一起导出，否则换机后档案归零 */
+  companions: Companion[]
   habits: Habit[]
   events: AppEvent[]
   settings: Settings
@@ -87,6 +96,7 @@ export async function computeChecksum(
 
 export interface BuildEnvelopeInput {
   pet: PetState
+  companions: Companion[]
   habits: Habit[]
   events: AppEvent[]
   settings: Settings
@@ -98,6 +108,7 @@ export interface BuildEnvelopeInput {
 export async function buildEnvelope(input: BuildEnvelopeInput): Promise<SnapshotEnvelope> {
   const data: SnapshotData = {
     pet: input.pet,
+    companions: input.companions,
     habits: input.habits,
     events: input.events,
     settings: input.settings,

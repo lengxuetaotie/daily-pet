@@ -2,21 +2,25 @@
 import { ref, watch } from 'vue'
 
 import type { ShareCardData } from '@/domain/shareCard'
+import type { PetRoleId } from '@/domain/types'
 import { renderShareCard } from '@/ui/share/renderShareCard'
 
 /**
  * 分享图预览：只接受 ShareCardData 白名单 DTO。
  * 组件内部用同一份 Canvas 渲染器生成 PNG，保证预览与导出完全一致。
+ * role 只决定形象，不进入 DTO —— 分享图字段集合保持不变。
  */
-const props = defineProps<{ data: ShareCardData }>()
+const props = withDefaults(defineProps<{ data: ShareCardData; role?: PetRoleId }>(), {
+  role: 'mochi',
+})
 
 const src = ref('')
 
 watch(
-  () => props.data,
-  (data) => {
+  () => [props.data, props.role] as const,
+  ([data, role]) => {
     try {
-      src.value = renderShareCard(data).toDataURL('image/png')
+      src.value = renderShareCard(data, role).toDataURL('image/png')
     } catch {
       src.value = ''
     }

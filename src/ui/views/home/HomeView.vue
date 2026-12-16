@@ -75,7 +75,7 @@ const pendingCheckinCount = computed(() => Math.max(0, requiredCount.value - com
 const progressLabel = computed(() =>
   requiredCount.value === 0 ? HOME_COPY.noTodo : `${completedCount.value} / ${requiredCount.value}`,
 )
-const petName = computed(() => app.pet?.name ?? app.settings.petName)
+const petName = computed(() => app.petName)
 const subtitle = computed(() => HOME_COPY.subtitle(petName.value))
 
 const reducedMotion = useReducedMotion()
@@ -399,6 +399,7 @@ async function handleCheck(habitId: string) {
 
     <button class="hero-card" type="button" @click="router.push(ROUTE_PATHS.pet)">
       <PetAvatar
+        :role="app.activeRole"
         :mood="projection.mood"
         :stage-index="projection.stageIndex"
         :decoration="projection.equippedDecoration"

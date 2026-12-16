@@ -1,14 +1,14 @@
 import Dexie, { type EntityTable } from 'dexie'
 
-import type { AppEvent, Habit, ISODateTime, PetState, Settings } from '@/domain/types'
+import type { AppEvent, Companion, Habit, ISODateTime, PetState, Settings } from '@/domain/types'
 
 export const DATABASE_NAME = 'pet-habit'
 
-export type SnapshotKey = 'pet' | 'habits' | 'settings'
+export type SnapshotKey = 'pet' | 'habits' | 'settings' | 'companions'
 
 export interface SnapshotRecord {
   key: SnapshotKey
-  value: PetState | Habit[] | Settings
+  value: PetState | Habit[] | Settings | Companion[]
 }
 
 export interface BackupRecord {
