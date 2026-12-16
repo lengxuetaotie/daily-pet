@@ -267,11 +267,14 @@ export function renderPet(si, mood, mode = 'craft', sfx = '') {
 
   const stage4 =
     si === 3
-      ? `<circle cx="60" cy="${cy}" r="${st.rx + 15}" fill="url(#${uid}-glow)" opacity=".45"/>
-         ${star(38, cy - 26, 4.2, '#FFFFFF', 0.95)}${star(82, cy - 20, 3.4, '#FFFFFF', 0.85)}${star(60, cy - 36, 3, '#FFE3A6', 0.9)}`
+      ? `<circle cx="60" cy="${cy}" r="${st.rx + 15}" fill="url(#${uid}-glow)" opacity=".45"/>`
+      : ''
+  const stars4 =
+    si === 3
+      ? `${star(38, cy - 26, 4.2, '#FFFFFF', 0.95)}${star(82, cy - 20, 3.4, '#FFFFFF', 0.85)}${star(60, cy - 34, 3, '#FFE3A6', 0.9)}`
       : ''
 
-  return `<svg viewBox="0 0 120 120" role="img">${defs}<g transform="translate(0 ${m.dy})"><g transform="rotate(${m.tilt} 60 104)"><g transform="translate(60 104) scale(${m.sc}) translate(-60 -104)">${shadow}${reflection}${stage4}${fuzzLayers}${tail}${ears}${body}${feet}${arms}${glints}${face}</g></g></g></svg>`
+  return `<svg viewBox="0 0 120 120" role="img">${defs}<g transform="translate(0 ${m.dy})"><g transform="rotate(${m.tilt} 60 104)"><g transform="translate(60 104) scale(${m.sc}) translate(-60 -104)">${shadow}${reflection}${stage4}${fuzzLayers}${tail}${ears}${body}${feet}${arms}${glints}${stars4}${face}</g></g></g></svg>`
 }
 
 export function countBytes(svg) {

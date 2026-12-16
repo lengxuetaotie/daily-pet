@@ -82,7 +82,7 @@ function caseRow(c) {
   return `<div class="case">
     <div class="case-label">${c.label}</div>
     <div class="case-grid">
-      <figure><div class="art">${currentOr(c)}</div><figcaption>当前实现 · main 0.6.2</figcaption></figure>
+      <figure><div class="art">${currentOr(c)}</div><figcaption>当前实现 · main 0.7.0（S1）</figcaption></figure>
       <figure><div class="art art-a">${renderPet(c.si, c.mood, 'craft', `a${c.si}${c.mood}`)}</div><figcaption>A 纯 SVG 质感</figcaption></figure>
       <figure>
         <div class="art art-b">
@@ -160,7 +160,7 @@ const page = `<!doctype html>
     <span class="chip">入参仅 stageIndex / mood / decoration</span>
     <span class="chip">不改数值与规则</span>
     <span class="chip">reduced-motion 有降级</span>
-    <span class="chip chip--warn">基线 main 0.6.2 · 规范 v1.1 / S0</span>
+    <span class="chip chip--warn">基线 main 0.7.0 · S1 已发版</span>
   </div>
 
   <section>
@@ -246,16 +246,16 @@ const page = `<!doctype html>
   <section>
     <h2>六、推荐</h2>
     <div class="rec">
-      <h3>A · 纯 SVG 质感强化</h3>
-      <p>它精准补上了你指出的三件事：绒感（三层扇贝 + 边缘光）、内透光（暖橙/暖粉径向叠加）、通透感（AO 与釉面高光分层）。成本 4–6 人日、包体 +6–12KB、零外部依赖、完全离线、不违反任何 T0–T3 红线；B 违反 T3，C 破坏纯 SVG 链路且成本高一个量级。</p>
-      <p>B 只在「商店截图 / 宣传物料 / 分享卡片」这类非运行时场景值得做——那里可以随便用位图，且能拿到比 A 更高的质感上限。C 建议等到产品验证留存之后再评估。</p>
-      <div class="first">如果选 A，用户第一眼会看到：宠物的边缘不再是干净的矢量线，而是一圈带暖色透光的绒毛；身上有一道会随呼吸晃动的釉面高光，底部还压着一层淡淡的倒影——从「贴纸」变成有厚度的奶冻。</div>
+      <h3>A · 纯 SVG 质感强化（已在 0.7.0 落地）</h3>
+      <p>本轮已在 0.7.0 落地。左一是真实实装，左二是规格原型，两者并排即可核对实装偏差：顶部面高光从 .95 压到 .20（原值 140px 下 39% 像素切白）、60px 点高光关闭、次亮档改用三通道口径，其余层与原型一致。成本 4–6 人日、包体 +6–12KB、零外部依赖、完全离线、不违反 T0–T3。</p>
+      <p>B 仍只建议用于「商店截图 / 宣传物料 / 分享卡片」这类非运行时场景；C 建议等到留存验证之后再评估。运行时继续走 A，不再加层。</p>
+      <div class="first">0.7.0 上线后用户第一眼看到的差别：宠物边缘不再是干净的矢量线，而是一圈带暖色透光的绒毛；身上有一道釉面高光，底部压着一层淡倒影——从「贴纸」变成有厚度的奶冻。</div>
     </div>
   </section>
 
   <footer>
     本页所有宠物均为真实内联 SVG / 烘焙 PNG，无外部图片素材；B 的 PNG 由本机 Chrome 以 3× 透明底截图生成。测试环境：headless Chrome，1200px 视口。<br>
-    参数与验收细节见共享盘 <code>design-handoff/S0-纯SVG工艺升级参数.md</code>；本页不修改仓库代码。
+    参数与验收细节见共享盘 <code>design-handoff/S0-纯SVG工艺升级参数.md</code> 与 <code>S1-纯SVG材质规格.md</code>；本页不修改仓库代码。
   </footer>
 </div>
 

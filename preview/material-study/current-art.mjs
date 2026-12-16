@@ -1,19 +1,21 @@
 /**
- * origin/main（0.6.2）A 方向「麻薯团子」宠物形象的纯 JS 移植。
+ * origin/main（0.7.0 / 4193974）A 方向「麻薯团子」宠物形象的纯 JS 移植。
  *
  * 来源（逐行对齐，只做模板展开，不重新设计）：
  *   src/ui/components/PetStageArt.vue
  *   src/ui/components/PetEye.vue
  *   src/ui/theme/petLook.ts
+ *   src/ui/theme/petMaterial.ts（0.7.0 新增：S1 材质层）
  *   src/ui/theme/petGrain.ts
  *   src/ui/theme/tokens.ts
  *
  * 约定：
  * - 无 Vue / 无构建工具，纯字符串拼接；
  * - v-if / v-for / computed 已展开；装饰一律不画（等价 decoration = null）；
- * - 纯动画（呼吸、眨眼、粒子、咀嚼/满足、入场）丢弃，只保留静态终态；
+ * - 纯动画（呼吸、眨眼、视线跟随、摆尾 / 耳待机、咀嚼、满足、入场）丢弃，只保留静态终态；
  *   原本靠 CSS 表达的心情姿态（位移 / 倾斜 / 缩放 / 耳角 / 尾角）改成内联 transform；
- * - 渐变、裁剪、滤镜、pattern id 全部带 idPrefix 前缀，同页多次调用不冲突。
+ * - PET_MATERIAL 固定为 level = 2（完整 S1），因此 level 0 的 S0 回退分支（shade / 旧噪点基准）不移植；
+ * - 渐变、裁剪、滤镜、pattern、mask id 全部带 idPrefix 前缀，同页多次调用不冲突。
  */
 
 const r = (n) => Math.round(n * 100) / 100
@@ -79,6 +81,26 @@ const PET_MOOD_PALETTES = {
   },
 }
 
+/** S1 材质层配色：身体 6 档渐变替代 S0 单段渐变，相邻 stop 明度差 4–7 */
+const PET_MATERIAL_COLORS = {
+  bodyStops: [
+    [0, '#FFFDF8'],
+    [0.22, '#FFFCF3'],
+    [0.48, '#FFF4E3'],
+    [0.72, '#F9E6CB'],
+    [0.88, '#F0D3AE'],
+    [1, '#D9B78E'],
+  ],
+  /** AO 用暖褐，不用灰黑：避免暗部发脏 */
+  ao: '#DFBE95',
+  /** 仿次表面散射暖带：色相 20°–28° 的橙 */
+  sss: '#FFB98A',
+  /** 右下暖色反光 */
+  warmReflect: '#FFB98A',
+  /** 边缘绒毛两层（外绒 / 中绒） */
+  fuzz: '#FFF8EA',
+}
+
 const PET_CRAFT = {
   fuzz: {
     scallop: [
@@ -92,7 +114,8 @@ const PET_CRAFT = {
       octaves: 2,
       seed: [0, 0, 13, 17],
       scale: [0, 0, 2.0, 2.4],
-      opacity: 0.32,
+      /** S1：外绒 + 中绒已提供毛感，毛刺从 .32 降到 .22 */
+      opacity: 0.22,
     },
     rim: {
       angle: 135,
@@ -109,9 +132,10 @@ const PET_CRAFT = {
     baseFrequency: 0.8,
     octaves: 2,
     seed: 5,
-    opacity: 0.07,
+    /** S1：整体提亮后噪点会显脏，基准 .07 → .05（60px 档 .035） */
+    opacity: 0.05,
     blend: 'soft-light',
-    specks: { count: [16, 17, 18, 20], r: [0.5, 0.9], opacity: [0.1, 0.16], whiteRatio: 0.6 },
+    specks: { count: [16, 17, 18, 20], r: [0.5, 0.9], opacity: [0.1, 0.13], whiteRatio: 0.6 },
     faceExclusion: { x1: 36, x2: 84, y1: 56, y2: 92 },
   },
   eye: {
@@ -134,7 +158,7 @@ const PET_CRAFT = {
       corner: 0.8,
       mouthW: 7.2,
       cheekDy: 0,
-      cheekOpacity: 0.55,
+      cheekOpacity: 0.6,
       blinkPeriod: 4800,
       mouthDy: 0,
       lowerLid: 0.3,
@@ -145,7 +169,7 @@ const PET_CRAFT = {
       corner: 0,
       mouthW: 7.2,
       cheekDy: 0.2,
-      cheekOpacity: 0.42,
+      cheekOpacity: 0.44,
       blinkPeriod: 4800,
       mouthDy: 0,
       lowerLid: 0.18,
@@ -156,7 +180,7 @@ const PET_CRAFT = {
       corner: -0.6,
       mouthW: 6.6,
       cheekDy: 0.8,
-      cheekOpacity: 0.2,
+      cheekOpacity: 0.22,
       blinkPeriod: 7000,
       mouthDy: 0,
       lowerLid: 0.1,
@@ -167,7 +191,7 @@ const PET_CRAFT = {
       corner: -1.4,
       mouthW: 6.2,
       cheekDy: 1.2,
-      cheekOpacity: 0.08,
+      cheekOpacity: 0.1,
       blinkPeriod: 0,
       mouthDy: 0.4,
       lowerLid: 0.06,
@@ -534,17 +558,130 @@ function petShadows(stage, widthPx) {
 }
 
 /* ------------------------------------------------------------------ *
+ * theme/petMaterial.ts（0.7.0 新增：S1 材质层）
+ * 全部静态图元 / 渐变，不新增 filter，不进动画组；几何一律由 rx / ry / cy 推导。
+ * ------------------------------------------------------------------ */
+
+/** 尺寸档位：与验收表一一对应（140 / 88 / 60 / 48） */
+function petMaterialTier(widthPx) {
+  if (widthPx >= 140) return 'lg'
+  if (widthPx >= 88) return 'md'
+  if (widthPx >= 56) return 'sm'
+  return 'xs'
+}
+
+/** 心情对材质只做「亮面衰减」，不降材质本身 */
+const PET_MATERIAL_MOOD = {
+  happy: { glaze: 1, glints: 1, reflection: 1, sss: 1 },
+  normal: { glaze: 1, glints: 1, reflection: 1, sss: 1 },
+  down: { glaze: 0.85, glints: 0.7, reflection: 0.8, sss: 0.9 },
+  sad: { glaze: 0.6, glints: 0.45, reflection: 0.7, sss: 0.8 },
+}
+
+/**
+ * petMaterialLayers(widthPx, mood) 在 PET_MATERIAL = { level: 2, 其余系数 1 } 下的展开结果。
+ * 每层 opacity = 基准 × 系数，level 0 全部归零的分支不移植。
+ */
+function petMaterialLayers(widthPx, mood) {
+  const tier = petMaterialTier(widthPx)
+  const moodFactor = PET_MATERIAL_MOOD[mood]
+  const glintsAllowed = tier === 'lg' || tier === 'md'
+  return {
+    tier,
+    ao: 1,
+    sss: 0.5 * moodFactor.sss,
+    core: 0.12,
+    sheen: 0.06,
+    topHighlight: 0.2,
+    glaze: moodFactor.glaze,
+    warm: 0.2 * moodFactor.glaze,
+    outerFuzz: tier === 'xs' ? 0.45 : 0.55,
+    middleFuzz: tier === 'xs' ? 0 : 0.72,
+    reflection: tier === 'xs' ? 0 : (tier === 'sm' ? 0.18 : 0.22) * moodFactor.reflection,
+    glints: glintsAllowed ? moodFactor.glints : 0,
+    grain: PET_CRAFT.grain.opacity * (tier === 'sm' || tier === 'xs' ? 0.7 : 1),
+    burr: PET_CRAFT.fuzz.displacement.opacity,
+  }
+}
+
+/** 与本体同 N / 同相位的第二、第三层扇贝：只改半径、振幅与圆心偏移 */
+function petScallopRingPath(stage, radiusOffset, ampScale, cyOffset) {
+  const { n, amp, phase } = petScallop(stage)
+  const step = (Math.PI * 2) / n
+  const base = (phase * Math.PI) / 180
+  const rx = stage.rx + radiusOffset
+  const ry = stage.ry + radiusOffset
+  const cy = stage.cy + cyOffset
+  const point = (angle, offset) =>
+    `${r(60 + (rx + offset) * Math.cos(angle))} ${r(cy + (ry + offset) * Math.sin(angle))}`
+  const segments = []
+  for (let index = 0; index < n; index += 1) {
+    const from = base + index * step
+    const mid = from + step / 2
+    if (index === 0) segments.push(`M ${point(from, -amp * ampScale * 0.55)}`)
+    segments.push(
+      `Q ${point(mid, amp * ampScale * 0.85)} ${point(base + (index + 1) * step, -amp * ampScale * 0.55)}`,
+    )
+  }
+  return `${segments.join(' ')} Z`
+}
+
+function petMaterialGeometry(stage) {
+  const { rx, ry, cy } = stage
+  const cx = 60
+  const glazeStart = { x: cx - 0.86 * rx, y: cy - 0.18 * ry }
+  const glazeCtrl = { x: cx - 0.66 * rx, y: cy - 0.62 * ry }
+  const glazeEnd = { x: cx - 0.2 * rx, y: cy - 0.74 * ry }
+  const warmStart = { x: cx + 0.62 * rx, y: cy + 0.42 * ry }
+  const warmCtrl = { x: cx + 0.9 * rx, y: cy + 0.08 * ry }
+  const warmEnd = { x: cx + 0.82 * rx, y: cy - 0.34 * ry }
+  return {
+    ao: { cx, cy: cy + 0.62 * ry, rx: 0.92 * rx, ry: 0.55 * ry },
+    sss: { cx, cy: cy + 0.74 * ry, rx: 0.9 * rx, ry: 0.46 * ry },
+    core: { cx, cy: cy + 0.18 * ry, rx: 0.62 * rx, ry: 0.36 * ry },
+    sheen: { cx: cx - 0.05 * rx, cy: cy - 0.82 * ry, rx: 0.62 * rx, ry: 0.16 * ry },
+    topHighlight: {
+      cx: cx - 0.3 * rx,
+      cy: cy - 0.6 * ry,
+      rx: 0.46 * rx,
+      ry: 0.3 * ry,
+      rotate: -18,
+    },
+    glaze: {
+      d: `M ${r(glazeStart.x)} ${r(glazeStart.y)} Q ${r(glazeCtrl.x)} ${r(glazeCtrl.y)} ${r(glazeEnd.x)} ${r(glazeEnd.y)}`,
+      from: glazeStart,
+      to: glazeEnd,
+      width: 3.6,
+    },
+    warm: {
+      d: `M ${r(warmStart.x)} ${r(warmStart.y)} Q ${r(warmCtrl.x)} ${r(warmCtrl.y)} ${r(warmEnd.x)} ${r(warmEnd.y)}`,
+      from: warmStart,
+      to: warmEnd,
+    },
+    // 外绒 / 中绒：与本体同 N 同相位，半径 +2.4 / +1.2，圆心分别下移 1.2 / 0.6
+    outerFuzz: petScallopRingPath(stage, 2.4, 1.15, 1.2),
+    middleFuzz: petScallopRingPath(stage, 1.2, 0.8, 0.6),
+    reflection: { transform: 'translate(0,208) scale(1,-1)', maskY: 104, maskHeight: 14 },
+    glints: [
+      { d: starPath(cx - 0.55 * rx, cy - 0.5 * ry, 2.6), opacity: 0.95 },
+      { d: starPath(cx + 0.45 * rx, cy - 0.3 * ry, 1.8), opacity: 0.8 },
+    ],
+  }
+}
+
+/* ------------------------------------------------------------------ *
  * PetStageArt.vue / PetEye.vue 的片段渲染
  * ------------------------------------------------------------------ */
 
+/** 四角星（圆角）：与阶段 4 星饰、S1 点高光共用同一套画法 */
 function starPath(cx, cy, size) {
   const k = size * 0.34
   return [
-    `M ${cx} ${cy - size}`,
-    `Q ${cx + k} ${cy - k} ${cx + size} ${cy}`,
-    `Q ${cx + k} ${cy + k} ${cx} ${cy + size}`,
-    `Q ${cx - k} ${cy + k} ${cx - size} ${cy}`,
-    `Q ${cx - k} ${cy - k} ${cx} ${cy - size} Z`,
+    `M ${r(cx)} ${r(cy - size)}`,
+    `Q ${r(cx + k)} ${r(cy - k)} ${r(cx + size)} ${r(cy)}`,
+    `Q ${r(cx + k)} ${r(cy + k)} ${r(cx)} ${r(cy + size)}`,
+    `Q ${r(cx - k)} ${r(cy + k)} ${r(cx - size)} ${r(cy)}`,
+    `Q ${r(cx - k)} ${r(cy - k)} ${r(cx)} ${r(cy - size)} Z`,
   ].join(' ')
 }
 
@@ -608,8 +745,8 @@ function renderEye(stage, mood, side, gradientId) {
  *
  * @param {number} stageIndex 0..3
  * @param {'happy'|'normal'|'down'|'sad'} mood
- * @param {string} idPrefix 渐变 / 裁剪 / 滤镜 / pattern id 前缀，同页多次调用必须唯一
- * @param {number} sizePx 头像盒子尺寸档位（>=88 才启用烘焙毛刺与 ambient 阴影，与原组件一致）
+ * @param {string} idPrefix 渐变 / 裁剪 / 滤镜 / pattern / mask id 前缀，同页多次调用必须唯一
+ * @param {number} sizePx 头像盒子尺寸档位（lg 140 / md 88 / sm 60 / xs 48，与原组件档位一致）
  */
 export function renderCurrent(stageIndex, mood, idPrefix = 'pet-a', sizePx = 140) {
   const resolvedMood = PET_MOOD_ORDER.includes(mood) ? mood : 'normal'
@@ -618,18 +755,23 @@ export function renderCurrent(stageIndex, mood, idPrefix = 'pet-a', sizePx = 140
   const palette = PET_MOOD_PALETTES[resolvedMood]
   const face = PET_CRAFT.face[resolvedMood]
 
-  const large = sizePx >= PET_CRAFT_LARGE_PX
-  const grainOpacity = large ? PET_CRAFT.grain.opacity : PET_CRAFT.grain.opacity * 0.7
+  const material = petMaterialLayers(sizePx, resolvedMood)
+  const materialGeo = petMaterialGeometry(stage)
   const showFuzz = petFuzzVisible(stageIndex, sizePx)
   const fuzzPath = showFuzz ? petEdgeFuzzPath(stage) : null
 
   const ids = {
     bodyBase: `${idPrefix}-body-base`,
     bodyTone: `${idPrefix}-body-tone`,
-    shade: `${idPrefix}-shade`,
     highlight: `${idPrefix}-hi`,
     blush: `${idPrefix}-blush`,
     rim: `${idPrefix}-rim`,
+    ao: `${idPrefix}-ao`,
+    sss: `${idPrefix}-sss`,
+    core: `${idPrefix}-core`,
+    glaze: `${idPrefix}-glaze`,
+    reflFade: `${idPrefix}-refl-fade`,
+    reflMask: `${idPrefix}-refl-mask`,
     bodyClip: `${idPrefix}-clip`,
     grainFilter: `${idPrefix}-grain-filter`,
     grainPattern: `${idPrefix}-grain-pattern`,
@@ -674,20 +816,16 @@ export function renderCurrent(stageIndex, mood, idPrefix = 'pet-a', sizePx = 140
 
   const defs = [
     `<defs>`,
-    `<linearGradient id="${ids.bodyBase}" x1="0.2" y1="0" x2="0.25" y2="1">`,
-    `<stop offset="0" stop-color="${PET_MOOD_PALETTES.normal.bodyTop}"/>`,
-    `<stop offset="0.58" stop-color="${PET_MOOD_PALETTES.normal.bodyMid}"/>`,
-    `<stop offset="1" stop-color="${PET_MOOD_PALETTES.normal.bodyBottom}"/>`,
+    `<linearGradient id="${ids.bodyBase}" x1="0.18" y1="0" x2="0.26" y2="1">`,
+    PET_MATERIAL_COLORS.bodyStops.map(
+      ([offset, color]) => `<stop offset="${offset}" stop-color="${color}"/>`,
+    ).join(''),
     `</linearGradient>`,
     `<linearGradient id="${ids.bodyTone}" x1="0.2" y1="0" x2="0.25" y2="1">`,
     `<stop offset="0" stop-color="${palette.bodyTop}"/>`,
     `<stop offset="0.58" stop-color="${palette.bodyMid}"/>`,
     `<stop offset="1" stop-color="${palette.bodyBottom}"/>`,
     `</linearGradient>`,
-    `<radialGradient id="${ids.shade}" cx="0.5" cy="0.5" r="0.5">`,
-    `<stop offset="0" stop-color="${PET_COLORS.shadow}" stop-opacity="0.55"/>`,
-    `<stop offset="1" stop-color="${PET_COLORS.shadow}" stop-opacity="0"/>`,
-    `</radialGradient>`,
     `<radialGradient id="${ids.highlight}" cx="0.5" cy="0.5" r="0.5">`,
     `<stop offset="0" stop-color="${PET_COLORS.highlight}" stop-opacity="0.95"/>`,
     `<stop offset="1" stop-color="${PET_COLORS.highlight}" stop-opacity="0"/>`,
@@ -697,6 +835,32 @@ export function renderCurrent(stageIndex, mood, idPrefix = 'pet-a', sizePx = 140
     `<stop offset="1" stop-color="${palette.blush}" stop-opacity="0"/>`,
     `</radialGradient>`,
     `<linearGradient id="${ids.rim}" x1="0" y1="0" x2="1" y2="1">${rimStops}</linearGradient>`,
+    `<radialGradient id="${ids.ao}" cx="0.5" cy="0.42" r="0.58">`,
+    `<stop offset="0" stop-color="${PET_MATERIAL_COLORS.ao}" stop-opacity="0.5"/>`,
+    `<stop offset="0.62" stop-color="${PET_MATERIAL_COLORS.ao}" stop-opacity="0.16"/>`,
+    `<stop offset="1" stop-color="${PET_MATERIAL_COLORS.ao}" stop-opacity="0"/>`,
+    `</radialGradient>`,
+    `<radialGradient id="${ids.sss}" cx="0.5" cy="0.5" r="0.5">`,
+    `<stop offset="0" stop-color="${PET_MATERIAL_COLORS.sss}" stop-opacity="0.55"/>`,
+    `<stop offset="1" stop-color="${PET_MATERIAL_COLORS.sss}" stop-opacity="0"/>`,
+    `</radialGradient>`,
+    `<radialGradient id="${ids.core}" cx="0.5" cy="0.5" r="0.5">`,
+    `<stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/>`,
+    `<stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>`,
+    `</radialGradient>`,
+    `<linearGradient id="${ids.glaze}" gradientUnits="userSpaceOnUse" x1="${materialGeo.glaze.from.x}" y1="${materialGeo.glaze.from.y}" x2="${materialGeo.glaze.to.x}" y2="${materialGeo.glaze.to.y}">`,
+    `<stop offset="0" stop-color="#FFFFFF" stop-opacity="0.72"/>`,
+    `<stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.18"/>`,
+    `<stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>`,
+    `</linearGradient>`,
+    `<linearGradient id="${ids.reflFade}" x1="0" y1="0" x2="0" y2="1">`,
+    `<stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>`,
+    `<stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.12"/>`,
+    `<stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>`,
+    `</linearGradient>`,
+    `<mask id="${ids.reflMask}" maskUnits="userSpaceOnUse" x="0" y="${materialGeo.reflection.maskY}" width="120" height="${materialGeo.reflection.maskHeight}">`,
+    `<rect x="0" y="${materialGeo.reflection.maskY}" width="120" height="${materialGeo.reflection.maskHeight}" fill="url(#${ids.reflFade})"/>`,
+    `</mask>`,
     `<clipPath id="${ids.bodyClip}"><path d="${bodyPath}"/></clipPath>`,
     eyeDefs,
     `<filter id="${ids.grainFilter}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">`,
@@ -715,6 +879,18 @@ export function renderCurrent(stageIndex, mood, idPrefix = 'pet-a', sizePx = 140
         `<ellipse class="pet-art__shadow-${shadow.layer}" cx="${shadow.cx}" cy="${shadow.cy}" rx="${shadow.rx}" ry="${shadow.ry}" fill="${PET_CRAFT.shadow.color}" opacity="${shadow.opacity}"/>`,
     )
     .join('')}</g>`
+
+  /* ---------------- S1 地面倒影：镜像 bodyD + mask 渐隐，只随地面线固定 ---------------- */
+  const reflection =
+    material.reflection > 0
+      ? [
+          `<g class="pet-art__reflection" mask="url(#${ids.reflMask})" opacity="${r(material.reflection)}">`,
+          `<g transform="${materialGeo.reflection.transform}">`,
+          `<path d="${bodyPath}" fill="url(#${ids.bodyBase})"/>`,
+          `</g>`,
+          `</g>`,
+        ].join('')
+      : ''
 
   /* ---------------- 阶段 4 星屑 ---------------- */
   let aura = ''
@@ -772,25 +948,72 @@ export function renderCurrent(stageIndex, mood, idPrefix = 'pet-a', sizePx = 140
       `<ellipse cx="${r(rightArmX)}" cy="${r(armY)}" rx="4.6" ry="8" fill="${PET_COLORS.ear}" transform="rotate(16 ${r(rightArmX)} ${r(armY)})"/>`
     : ''
 
-  const highlightCx = r(60 - stage.rx * 0.3)
-  const highlightCy = r(stage.cy - stage.ry * 0.6)
+  // 9–15 材质层：全部裁在 bodyD 内，不得溢出轮廓；顺序固定
+  const materialLayers = [
+    material.ao > 0
+      ? `<ellipse class="pet-art__ao" cx="${r(materialGeo.ao.cx)}" cy="${r(materialGeo.ao.cy)}" rx="${r(materialGeo.ao.rx)}" ry="${r(materialGeo.ao.ry)}" fill="url(#${ids.ao})" opacity="${material.ao}"/>`
+      : '',
+    material.sss > 0
+      ? `<ellipse class="pet-art__sss" cx="${r(materialGeo.sss.cx)}" cy="${r(materialGeo.sss.cy)}" rx="${r(materialGeo.sss.rx)}" ry="${r(materialGeo.sss.ry)}" fill="url(#${ids.sss})" opacity="${r(material.sss)}"/>`
+      : '',
+    material.core > 0
+      ? `<ellipse class="pet-art__core" cx="${r(materialGeo.core.cx)}" cy="${r(materialGeo.core.cy)}" rx="${r(materialGeo.core.rx)}" ry="${r(materialGeo.core.ry)}" fill="url(#${ids.core})" opacity="${material.core}"/>`
+      : '',
+    // 12 顶部面高光（S0）：0.46rx × 0.30ry，绕中心 −18°
+    material.topHighlight > 0
+      ? `<ellipse class="pet-art__top-hi" cx="${r(materialGeo.topHighlight.cx)}" cy="${r(materialGeo.topHighlight.cy)}" rx="${r(materialGeo.topHighlight.rx)}" ry="${r(materialGeo.topHighlight.ry)}" fill="url(#${ids.highlight})" opacity="${material.topHighlight}" transform="rotate(${materialGeo.topHighlight.rotate} ${r(materialGeo.topHighlight.cx)} ${r(materialGeo.topHighlight.cy)})"/>`
+      : '',
+    // 13 顶部柔光带：上缘被 bodyD 裁成帽檐
+    material.sheen > 0
+      ? `<ellipse class="pet-art__sheen" cx="${r(materialGeo.sheen.cx)}" cy="${r(materialGeo.sheen.cy)}" rx="${r(materialGeo.sheen.rx)}" ry="${r(materialGeo.sheen.ry)}" fill="${PET_COLORS.highlight}" opacity="${material.sheen}"/>`
+      : '',
+    // 14 釉面弧（线高光）：管「面」，与边缘光（管「边」）相距 ≥3 单位
+    material.glaze > 0
+      ? `<path class="pet-art__glaze" d="${materialGeo.glaze.d}" fill="none" stroke="url(#${ids.glaze})" stroke-width="${materialGeo.glaze.width}" stroke-linecap="round" opacity="${r(material.glaze)}"/>`
+      : '',
+    // 15 暖色反光：只画右下次亮面，不闭合
+    material.warm > 0
+      ? `<path class="pet-art__warm" d="${materialGeo.warm.d}" fill="none" stroke="${PET_MATERIAL_COLORS.warmReflect}" stroke-width="1.2" stroke-linecap="round" opacity="${r(material.warm)}"/>`
+      : '',
+  ].join('')
+
+  // 17 点高光：仅 ≥88px，身体之后、脸之前
+  const glints =
+    material.glints > 0
+      ? [
+          `<g class="pet-art__glints">`,
+          materialGeo.glints
+            .map(
+              (glint) =>
+                `<path d="${glint.d}" fill="${PET_COLORS.highlight}" opacity="${r(glint.opacity * material.glints)}"/>`,
+            )
+            .join(''),
+          `</g>`,
+        ].join('')
+      : ''
 
   const body = [
     `<g class="pet-art__body">`,
-    fuzzPath
-      ? `<path class="pet-art__fuzz" d="${fuzzPath}" fill="${PET_COLORS.bodyBottom}" opacity="${PET_CRAFT.fuzz.displacement.opacity}"/>`
+    // 4/5 外绒 + 中绒：与本体同 N 同相位，必须在身体之前
+    material.outerFuzz > 0
+      ? `<path class="pet-art__fuzz-outer" d="${materialGeo.outerFuzz}" fill="${PET_MATERIAL_COLORS.fuzz}" opacity="${material.outerFuzz}"/>`
       : '',
+    material.middleFuzz > 0
+      ? `<path class="pet-art__fuzz-middle" d="${materialGeo.middleFuzz}" fill="${PET_MATERIAL_COLORS.fuzz}" opacity="${material.middleFuzz}"/>`
+      : '',
+    // 烘焙毛刺：仅阶段 3–4、仅 ≥88px
+    fuzzPath ? `<path class="pet-art__fuzz" d="${fuzzPath}" fill="${PET_COLORS.bodyBottom}" opacity="${material.burr}"/>` : '',
     `<path class="pet-art__scallop" d="${scallopPath}" fill="${PET_COLORS.bodyBottom}" opacity="0.92"/>`,
     `<path class="pet-art__blob" d="${bodyPath}" fill="url(#${ids.bodyBase})"/>`,
     `<path class="pet-art__tone" d="${bodyPath}" fill="url(#${ids.bodyTone})" opacity="${palette.tone}"/>`,
-    `<path class="pet-art__grain" d="${bodyPath}" fill="url(#${ids.grainPattern})" opacity="${r(grainOpacity)}" style="mix-blend-mode:soft-light"/>`,
+    `<path class="pet-art__grain" d="${bodyPath}" fill="url(#${ids.grainPattern})" opacity="${r(material.grain)}" style="mix-blend-mode:soft-light"/>`,
     `<g class="pet-art__specks" clip-path="url(#${ids.bodyClip})">${speckCircles}</g>`,
+    `<g class="pet-art__material" clip-path="url(#${ids.bodyClip})">${materialLayers}</g>`,
     `<path class="pet-art__rim" d="${bodyPath}" fill="none" stroke="url(#${ids.rim})" stroke-width="${PET_CRAFT.fuzz.rim.width}"/>`,
-    `<ellipse cx="60" cy="${r(stage.cy + stage.ry * 0.6)}" rx="${r(stage.rx * 0.82)}" ry="${r(stage.ry * 0.5)}" fill="url(#${ids.shade})"/>`,
-    `<ellipse cx="${highlightCx}" cy="${highlightCy}" rx="${r(stage.rx * 0.42)}" ry="${r(stage.ry * 0.26)}" fill="url(#${ids.highlight})" transform="rotate(-18 ${highlightCx} ${highlightCy})"/>`,
     `<ellipse cx="${r(60 - stage.rx * 0.38)}" cy="104" rx="7" ry="3.8" fill="${PET_COLORS.foot}"/>`,
     `<ellipse cx="${r(60 + stage.rx * 0.38)}" cy="104" rx="7" ry="3.8" fill="${PET_COLORS.foot}"/>`,
     armEllipses,
+    glints,
     `</g>`,
   ].join('')
 
@@ -825,6 +1048,7 @@ export function renderCurrent(stageIndex, mood, idPrefix = 'pet-a', sizePx = 140
     `<svg xmlns="http://www.w3.org/2000/svg" class="pet-art pet-art--mood-${resolvedMood}" viewBox="0 0 ${PET_CANVAS} ${PET_CANVAS}" role="presentation" aria-hidden="true">`,
     defs,
     shadowGroup,
+    reflection,
     `<g class="pet-art__lift">`,
     `<g class="pet-art__pose" transform="${poseTransform}">`,
     aura,
