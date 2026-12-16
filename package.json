@@ -1,0 +1,67 @@
+{
+  "name": "pet-habit",
+  "version": "0.2.3",
+  "private": true,
+  "type": "module",
+  "description": "手机端本地打卡养成 App（Vue3 + Vant4 + Capacitor 7）",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "packageManager": "pnpm@10.12.4",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "cap:sync": "pnpm build && cap sync",
+    "cap:ios": "pnpm cap:sync && cap open ios",
+    "cap:android": "pnpm cap:sync && cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.4.4",
+    "@capacitor/filesystem": "^7.1.9",
+    "@capacitor/haptics": "^7.0.5",
+    "@capacitor/local-notifications": "^7.0.7",
+    "@capacitor/share": "^7.0.4",
+    "dexie": "^4.2.1",
+    "pinia": "^3.0.4",
+    "vant": "^4.9.21",
+    "vue": "^3.5.24",
+    "vue-router": "^4.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.4",
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^22.19.1",
+    "@vitejs/plugin-vue": "^6.0.2",
+    "eslint": "^9.39.1",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-vue": "^10.6.0",
+    "fake-indexeddb": "^6.2.4",
+    "globals": "^16.5.0",
+    "prettier": "^3.6.2",
+    "sass": "^1.109.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.4",
+    "unplugin-vue-components": "^32.1.0",
+    "vite": "^7.2.2",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^3.2.4",
+    "vue-tsc": "^3.1.4",
+    "workbox-build": "^7.4.1",
+    "workbox-window": "^7.4.1"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@parcel/watcher",
+      "esbuild"
+    ]
+  }
+}

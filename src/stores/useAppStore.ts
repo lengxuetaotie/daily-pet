@@ -1,0 +1,850 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+
+import { appRepo } from '@/data/repositories/appRepo'
+import { META_KEYS } from '@/data/repositories/metaRepo'
+import { prepareImport, type ImportPlan, type ImportPlanResult } from '@/data/transfer/importPlan'
+import { snapshotFileName } from '@/data/transfer/serialize'
+import { resolveBackupStatus } from '@/domain/backup'
+import { toLocalDateKey, toLocalISODateTime } from '@/domain/calendar'
+import {
+  settleCheckin,
+  type CheckinSettlement,
+  type CheckinSettlementResult,
+} from '@/domain/checkin'
+import {
+  planDecorationEquip,
+  planDecorationPurchase,
+  planFeastGrants,
+  planFoodPurchase,
+  planRestock,
+  planStarRewards,
+  settleFeed,
+  type DecorationEquipResult,
+  type DecorationPurchaseResult,
+  type FeedSettlementResult,
+  type FoodPurchaseResult,
+  type RestockPlan,
+} from '@/domain/commerce'
+import { ECONOMY } from '@/domain/economy'
+import {
+  DEFAULT_HABIT_TARGET,
+  canAddHabit,
+  isHabitType,
+  isValidHabitName,
+  isValidHabitTarget,
+  nextHabitOrder,
+  normalizeHabitName,
+  normalizeHabitTarget,
+} from '@/domain/habits'
+import {
+  countMakeupCards,
+  listMissedDates,
+  planMakeupCardGrant,
+  settleMakeup,
+  type MakeupPayment,
+  type MakeupSettlementResult,
+} from '@/domain/makeup'
+import { projectAppState } from '@/domain/projection'
+import { createDefaultSettings, isValidReminderTime } from '@/domain/settings'
+import { buildMonthHeatmap, type MonthHeatmap } from '@/domain/stats'
+import { collectManualCheckinDates } from '@/domain/streak'
+import type {
+  AppEvent,
+  Habit,
+  HabitType,
+  LocalDate,
+  PetState,
+  Settings,
+  StarReason,
+} from '@/domain/types'
+import { createId, getReminderCapability, now, syncDailyReminder, todayKey } from '@/platform'
+import {
+  requestPersistentStorage,
+  type ReminderCapability,
+  type ReminderSyncResult,
+  type ReminderSyncStatus,
+  type StoragePersistenceState,
+} from '@/platform'
+
+import { DEFAULT_PET_NAME } from '@/constants/app'
+import {
+  DECORATION_IDS,
+  FEAST_GRANTS,
+  INVENTORY_LIMIT,
+  ONBOARDING_GRANT,
+  PURCHASABLE_FOODS,
+  STAR_REWARDS,
+  findDecoration,
+  findFood,
+} from '@/config/commerce'
+import { MAKEUP_CONFIG } from '@/config/makeup'
+
+export type { ImportPlan, ImportPlanResult } from '@/data/transfer/importPlan'
+
+export interface HabitInput {
+  name: string
+  icon: string
+  color: string
+  /** 缺省按每日布尔型，兼容旧调用方 */
+  type?: HabitType
+  target?: number
+}
+
+export type HabitMutationResult =
+  | { ok: true; habit: Habit }
+  | { ok: false; reason: 'invalid_name' | 'invalid_target' | 'limit_reached' | 'not_found' }
+
+export interface ExportResult {
+  filename: string
+  content: string
+}
+
+/** 导入后的完整性核对：重新投影的结果要与导入预览一致 */
+export interface ImportVerification {
+  ok: boolean
+  checkinDays: number
+  intimacy: number
+  stageCount: number
+  mismatches: string[]
+}
+
+/**
+ * 应用状态唯一容器：只做编排（调用 data 仓储 + 触发 projection 重算），
+ * 积分、连续、阶段等规则全部在 domain 纯函数中计算。
+ */
+export const useAppStore = defineStore('app', () => {
+  const pet = ref<PetState | null>(null)
+  const habits = ref<Habit[]>([])
+  const settings = ref<Settings>(createDefaultSettings())
+  const events = ref<AppEvent[]>([])
+  const maxStageReached = ref(0)
+  const today = ref<LocalDate>(todayKey())
+  const ready = ref(false)
+  const loading = ref(false)
+  const error = ref<string | null>(null)
+  const pendingHabitId = ref<string | null>(null)
+  const reminderCapability = ref<ReminderCapability>(getReminderCapability())
+  const reminderStatus = ref<ReminderSyncStatus | 'unknown'>('unknown')
+  /** 持久化存储的申请结果，仅用于排查；失败不提示、不阻断 */
+  const storagePersistence = ref<StoragePersistenceState | 'unknown'>('unknown')
+
+  const projection = computed(() =>
+    projectAppState({
+      events: events.value,
+      habits: habits.value,
+      today: today.value,
+      maxStageReached: maxStageReached.value,
+    }),
+  )
+
+  const activeHabits = computed(() =>
+    habits.value.filter((habit) => habit.archivedAt === null).sort((a, b) => a.order - b.order),
+  )
+  const canCreateHabit = computed(() => canAddHabit(habits.value))
+  const isReady = computed(() => ready.value)
+
+  /** 今日还能喂几次 */
+  const feedsRemaining = computed(() =>
+    Math.max(0, ECONOMY.feedDailyLimit - projection.value.fedCountToday),
+  )
+
+  /** 今日页原地喂养：有库存时自动吃最老批次 */
+  const feeding = computed(() => ({
+    dailyLimit: ECONOMY.feedDailyLimit,
+    fedCountToday: projection.value.fedCountToday,
+    remaining: feedsRemaining.value,
+    inventoryTotal: projection.value.inventoryTotal,
+    nextFood: findFood(projection.value.oldestFoodId),
+  }))
+
+  /** 库存为空且今日未拒绝时才提示一次「顺手补个货」 */
+  const shouldPromptRestock = computed(
+    () =>
+      projection.value.inventoryTotal === 0 &&
+      feedsRemaining.value > 0 &&
+      settings.value.restockPromptDismissedDate !== today.value,
+  )
+
+  const restockPlan = computed<RestockPlan>(() =>
+    planRestock({
+      feedsRemaining: feedsRemaining.value,
+      balance: projection.value.balance,
+      inventoryTotal: projection.value.inventoryTotal,
+      inventoryLimit: INVENTORY_LIMIT,
+      foods: PURCHASABLE_FOODS,
+      unlockStageCount: projection.value.reachedStageCount,
+      todayPurchases: projection.value.todayPurchases,
+    }),
+  )
+
+  /** 可补签的漏卡日期（最近在前），用于月历与漏卡提示条 */
+  const makeupCandidates = computed(() =>
+    listMissedDates({
+      events: events.value,
+      today: today.value,
+      maxBackfillDays: MAKEUP_CONFIG.maxBackfillDays,
+    }),
+  )
+
+  /** 备份提醒状态：只读派生，不含任何弹窗或阻断 */
+  const backupStatus = computed(() =>
+    resolveBackupStatus({
+      today: today.value,
+      lastExportAt: settings.value.lastExportAt ?? null,
+      firstUseDate: pet.value ? toLocalDateKey(new Date(pet.value.createdAt)) : null,
+      dismissedDate: settings.value.backupPromptDismissedDate ?? null,
+    }),
+  )
+
+  const makeupLeftThisMonth = computed(() =>
+    Math.max(0, MAKEUP_CONFIG.monthlyLimit - projection.value.makeupUsedThisMonth),
+  )
+
+  async function ensureDeviceId(): Promise<string> {
+    const existing = await appRepo.getMeta<string>(META_KEYS.deviceId)
+    if (existing) return existing
+
+    const deviceId = createId()
+    await appRepo.setMeta(META_KEYS.deviceId, deviceId)
+    return deviceId
+  }
+
+  async function createInitialPet(currentSettings: Settings): Promise<PetState> {
+    const created: PetState = {
+      id: createId(),
+      name: currentSettings.petName || DEFAULT_PET_NAME,
+      createdAt: nextCreatedAt(),
+    }
+    await appRepo.savePet(created)
+    return created
+  }
+
+  async function persistStageIfNeeded(): Promise<void> {
+    const nextStageCount = projection.value.reachedStageCount
+    if (nextStageCount > maxStageReached.value) {
+      maxStageReached.value = nextStageCount
+      await appRepo.setMaxStageReached(nextStageCount)
+    }
+  }
+
+  /** 创建时间：毫秒精度 + 单调递增，避免同一秒内的事件在重开后顺序颠倒 */
+  let lastCreatedMs = 0
+  function nextCreatedAt(): string {
+    const ms = Math.max(now().getTime(), lastCreatedMs + 1)
+    lastCreatedMs = ms
+    return toLocalISODateTime(new Date(ms))
+  }
+
+  /** 读取已有数据后同步时间游标，保证新事件一定排在旧事件之后 */
+  function syncCreatedCursor(loaded: readonly AppEvent[]): void {
+    const loadedMax = loaded.reduce(
+      (max, event) => Math.max(max, Date.parse(event.createdAt) || 0),
+      0,
+    )
+    lastCreatedMs = Math.max(lastCreatedMs, loadedMax)
+  }
+
+  /** 所有写入都走事件表，写完立即同步内存副本触发投影重算 */
+  async function appendEvent(event: AppEvent): Promise<void> {
+    await appRepo.appendEvent(event)
+    events.value = [...events.value, event]
+  }
+
+  /** 首次引导赠送 2 份基础干粮；已赠送过（含导入的备份）不再重复 */
+  async function ensureOnboardingGrant(): Promise<void> {
+    const alreadyGranted = events.value.some(
+      (event) => event.kind === 'foodGrant' && event.source === 'onboarding',
+    )
+    if (alreadyGranted) return
+
+    await appendEvent({
+      id: createId(),
+      kind: 'foodGrant',
+      date: today.value,
+      foodId: ONBOARDING_GRANT.foodId,
+      quantity: ONBOARDING_GRANT.quantity,
+      source: 'onboarding',
+      createdAt: nextCreatedAt(),
+    })
+  }
+
+  async function grantStarRewards(): Promise<void> {
+    const grantedStars: Partial<Record<StarReason, number>> = {}
+    for (const event of events.value) {
+      if (event.kind !== 'star') continue
+      grantedStars[event.reason] = (grantedStars[event.reason] ?? 0) + event.stars
+    }
+
+    const awards = planStarRewards({
+      rewards: STAR_REWARDS,
+      reachedStageCount: projection.value.reachedStageCount,
+      grantedStars,
+      currentStreak: projection.value.currentStreak,
+      longestStreak: projection.value.longestStreak,
+      totalCheckinDays: projection.value.totalCheckinDays,
+    })
+
+    for (const award of awards) {
+      await appendEvent({
+        id: createId(),
+        kind: 'star',
+        date: today.value,
+        stars: award.stars,
+        reason: award.reason,
+        createdAt: nextCreatedAt(),
+      })
+    }
+  }
+
+  /** 累计真实打卡每满 7 天补发 1 张补签卡；幂等，重开不会重复发 */
+  async function grantMakeupCards(): Promise<void> {
+    const manualDays = collectManualCheckinDates(events.value).size
+    const granted = countMakeupCards(events.value).granted
+    const quantity = planMakeupCardGrant({
+      manualCheckinDays: manualDays,
+      granted,
+      config: MAKEUP_CONFIG,
+    })
+    if (quantity <= 0) return
+
+    await appendEvent({
+      id: createId(),
+      kind: 'makeupCardGrant',
+      date: today.value,
+      quantity,
+      source: 'milestone',
+      createdAt: nextCreatedAt(),
+    })
+  }
+
+  /** 特别料理：进化（解锁阶段）与累计天数里程碑赠送，按差额补发 */
+  async function grantFeastRewards(): Promise<void> {
+    let grantedEvolution = 0
+    let grantedMilestone = 0
+    for (const event of events.value) {
+      if (event.kind !== 'foodGrant' || event.foodId !== 'feast') continue
+      if (event.source === 'evolution') grantedEvolution += event.quantity
+      if (event.source === 'milestone') grantedMilestone += event.quantity
+    }
+
+    const plan = planFeastGrants({
+      reachedStageCount: projection.value.reachedStageCount,
+      totalCheckinDays: projection.value.totalCheckinDays,
+      grantedEvolution,
+      grantedMilestone,
+      config: FEAST_GRANTS,
+    })
+
+    const grants: { quantity: number; source: 'evolution' | 'milestone' }[] = []
+    if (plan.evolution > 0) grants.push({ quantity: plan.evolution, source: 'evolution' })
+    if (plan.milestone > 0) grants.push({ quantity: plan.milestone, source: 'milestone' })
+
+    for (const grant of grants) {
+      await appendEvent({
+        id: createId(),
+        kind: 'foodGrant',
+        date: today.value,
+        foodId: 'feast',
+        quantity: grant.quantity,
+        source: grant.source,
+        createdAt: nextCreatedAt(),
+      })
+    }
+  }
+
+  /** 依据当前设置重排每日提醒；失败只记录状态，不阻断业务流程 */
+  async function syncReminder(): Promise<ReminderSyncResult> {
+    reminderCapability.value = getReminderCapability()
+    try {
+      const result = await syncDailyReminder({
+        enabled: settings.value.reminderEnabled,
+        time: settings.value.reminderTime,
+      })
+      reminderStatus.value = result.status
+      return result
+    } catch (cause) {
+      reminderStatus.value = 'error'
+      return {
+        status: 'error',
+        reason: cause instanceof Error ? cause.message : 'schedule_failed',
+      }
+    }
+  }
+
+  async function init(force = false): Promise<void> {
+    if (loading.value || (ready.value && !force)) return
+
+    loading.value = true
+    error.value = null
+    // 启动即申请持久化存储；不支持或未授权都静默，不影响任何功能
+    void requestPersistentStorage().then((state) => {
+      storagePersistence.value = state
+    })
+    try {
+      today.value = todayKey()
+      const snapshot = await appRepo.load()
+
+      habits.value = snapshot.habits
+      settings.value = snapshot.settings
+      events.value = snapshot.events
+      syncCreatedCursor(snapshot.events)
+      maxStageReached.value = snapshot.maxStageReached
+      pet.value = snapshot.pet ?? (await createInitialPet(snapshot.settings))
+      ready.value = true
+
+      await persistStageIfNeeded()
+      await ensureOnboardingGrant()
+      await grantMakeupCards()
+      await grantFeastRewards()
+      await syncReminder()
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : '数据加载失败'
+      throw cause
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /** 跨天检查：应用回到前台或定时器触发时刷新今日口径 */
+  function refreshToday(): boolean {
+    const current = todayKey()
+    if (current === today.value) return false
+    today.value = current
+    return true
+  }
+
+  async function addHabit(input: HabitInput): Promise<HabitMutationResult> {
+    if (!isValidHabitName(input.name)) return { ok: false, reason: 'invalid_name' }
+    if (!canAddHabit(habits.value)) return { ok: false, reason: 'limit_reached' }
+
+    const type = isHabitType(input.type) ? input.type : 'daily'
+    const rawTarget = input.target ?? DEFAULT_HABIT_TARGET[type]
+    if (!isValidHabitTarget(type, rawTarget)) return { ok: false, reason: 'invalid_target' }
+
+    const habit: Habit = {
+      id: createId(),
+      name: normalizeHabitName(input.name),
+      icon: input.icon,
+      color: input.color,
+      order: nextHabitOrder(habits.value),
+      type,
+      target: normalizeHabitTarget(type, rawTarget),
+      createdAt: nextCreatedAt(),
+      archivedAt: null,
+    }
+    const next = [...habits.value, habit]
+    await appRepo.saveHabits(next)
+    habits.value = next
+    return { ok: true, habit }
+  }
+
+  async function updateHabit(habitId: string, input: HabitInput): Promise<HabitMutationResult> {
+    if (!isValidHabitName(input.name)) return { ok: false, reason: 'invalid_name' }
+
+    const target = habits.value.find((habit) => habit.id === habitId)
+    if (!target) return { ok: false, reason: 'not_found' }
+
+    const type = isHabitType(input.type) ? input.type : 'daily'
+    const rawTarget = input.target ?? DEFAULT_HABIT_TARGET[type]
+    if (!isValidHabitTarget(type, rawTarget)) return { ok: false, reason: 'invalid_target' }
+
+    const updated: Habit = {
+      ...target,
+      name: normalizeHabitName(input.name),
+      icon: input.icon,
+      color: input.color,
+      type,
+      target: normalizeHabitTarget(type, rawTarget),
+    }
+    const next = habits.value.map((habit) => (habit.id === habitId ? updated : habit))
+    await appRepo.saveHabits(next)
+    habits.value = next
+    return { ok: true, habit: updated }
+  }
+
+  async function archiveHabit(habitId: string): Promise<HabitMutationResult> {
+    const target = habits.value.find((habit) => habit.id === habitId)
+    if (!target) return { ok: false, reason: 'not_found' }
+
+    const updated: Habit = { ...target, archivedAt: toLocalISODateTime(now()) }
+    const next = habits.value.map((habit) => (habit.id === habitId ? updated : habit))
+    await appRepo.saveHabits(next)
+    habits.value = next
+    return { ok: true, habit: updated }
+  }
+
+  async function checkin(habitId: string): Promise<CheckinSettlementResult> {
+    if (pendingHabitId.value) return { ok: false, reason: 'already_checked' }
+    refreshToday()
+
+    const result = settleCheckin({
+      habitId,
+      date: today.value,
+      today: today.value,
+      habits: habits.value,
+      events: events.value,
+    })
+    if (!result.ok) return result
+
+    const settlement: CheckinSettlement = result.settlement
+
+    // 计数型未达标：只推进次数，不写 checkin、不发分、不触发任何奖励
+    if (!settlement.habitProgress.completedToday) {
+      pendingHabitId.value = habitId
+      try {
+        await appendEvent({
+          id: createId(),
+          kind: 'habitProgress',
+          date: today.value,
+          habitId,
+          delta: 1,
+          createdAt: nextCreatedAt(),
+        })
+      } finally {
+        pendingHabitId.value = null
+      }
+      return { ok: true, settlement }
+    }
+
+    const event: AppEvent = {
+      id: createId(),
+      kind: 'checkin',
+      date: today.value,
+      habitId,
+      intimacy: settlement.delta,
+      balance: settlement.delta,
+      createdAt: nextCreatedAt(),
+      source: 'manual',
+    }
+
+    pendingHabitId.value = habitId
+    try {
+      await appRepo.appendEvent(event)
+      events.value = [...events.value, event]
+      await persistStageIfNeeded()
+      await grantStarRewards()
+      await grantMakeupCards()
+      await grantFeastRewards()
+    } finally {
+      pendingHabitId.value = null
+    }
+
+    return { ok: true, settlement }
+  }
+
+  /**
+   * 补签：优先用补签卡，其次积分；只增加累计天数，不写 checkin、不计连续。
+   * 每月额度按被补日期所在月计算，卡片与积分共用。
+   */
+  async function makeup(date: LocalDate, payment: MakeupPayment): Promise<MakeupSettlementResult> {
+    refreshToday()
+
+    const habitId = activeHabits.value[0]?.id ?? habits.value[0]?.id ?? null
+    const result = settleMakeup({
+      date,
+      today: today.value,
+      habitId,
+      payment,
+      events: events.value,
+      balance: projection.value.balance,
+      config: MAKEUP_CONFIG,
+    })
+    if (!result.ok) return result
+
+    await appendEvent({
+      id: createId(),
+      kind: 'makeup',
+      date: result.settlement.date,
+      habitId: result.settlement.habitId,
+      cost: result.settlement.cost,
+      payment: result.settlement.payment,
+      createdAt: nextCreatedAt(),
+    })
+
+    return result
+  }
+
+  /** 今日页原地喂养：不传 foodId 时自动消耗最老批次 */
+  async function feed(foodId?: string): Promise<FeedSettlementResult> {
+    refreshToday()
+
+    const result = settleFeed({
+      food: findFood(foodId ?? projection.value.oldestFoodId),
+      fedCountToday: projection.value.fedCountToday,
+      dailyLimit: ECONOMY.feedDailyLimit,
+      inventory: projection.value.inventoryQuantities,
+    })
+    if (!result.ok) return result
+
+    await appendEvent({
+      id: createId(),
+      kind: 'feed',
+      date: today.value,
+      foodId: result.foodId,
+      intimacy: result.intimacy,
+      balance: 0,
+      createdAt: nextCreatedAt(),
+    })
+
+    return result
+  }
+
+  async function buyFood(foodId: string, quantity = 1): Promise<FoodPurchaseResult> {
+    refreshToday()
+
+    const result = planFoodPurchase({
+      food: findFood(foodId),
+      quantity,
+      balance: projection.value.balance,
+      inventoryTotal: projection.value.inventoryTotal,
+      inventoryLimit: INVENTORY_LIMIT,
+      unlockStageCount: projection.value.reachedStageCount,
+      purchasedToday: projection.value.todayPurchases[foodId] ?? 0,
+    })
+    if (!result.ok) return result
+
+    await appendEvent({
+      id: createId(),
+      kind: 'foodPurchase',
+      date: today.value,
+      foodId: result.plan.foodId,
+      quantity: result.plan.quantity,
+      unitCost: result.plan.unitCost,
+      totalCost: result.plan.totalCost,
+      createdAt: nextCreatedAt(),
+    })
+
+    return result
+  }
+
+  /** 一键补货：按今日剩余喂养次数自动组合，逐条落 foodPurchase */
+  async function restock(): Promise<RestockPlan> {
+    refreshToday()
+
+    const plan = restockPlan.value
+    for (const line of plan.lines) {
+      await appendEvent({
+        id: createId(),
+        kind: 'foodPurchase',
+        date: today.value,
+        foodId: line.foodId,
+        quantity: line.quantity,
+        unitCost: line.unitCost,
+        totalCost: line.subtotal,
+        createdAt: nextCreatedAt(),
+      })
+    }
+
+    return plan
+  }
+
+  async function buyDecoration(decorationId: string): Promise<DecorationPurchaseResult> {
+    refreshToday()
+
+    const result = planDecorationPurchase({
+      decoration: findDecoration(decorationId),
+      stars: projection.value.stars,
+      owned: projection.value.ownedDecorations,
+    })
+    if (!result.ok) return result
+
+    await appendEvent({
+      id: createId(),
+      kind: 'decorationPurchase',
+      date: today.value,
+      decorationId: result.decorationId,
+      costStars: result.costStars,
+      createdAt: nextCreatedAt(),
+    })
+
+    return result
+  }
+
+  /** 佩戴 / 摘下装饰：同时只戴一件，纯外观 */
+  async function equipDecoration(decorationId: string | null): Promise<DecorationEquipResult> {
+    refreshToday()
+
+    const result = planDecorationEquip({
+      decorationId,
+      owned: projection.value.ownedDecorations,
+      knownIds: DECORATION_IDS,
+    })
+    if (!result.ok) return result
+
+    await appendEvent({
+      id: createId(),
+      kind: 'decorationEquip',
+      date: today.value,
+      decorationId: result.decorationId,
+      createdAt: nextCreatedAt(),
+    })
+
+    return result
+  }
+
+  /** 拒绝「顺手补个货」：写入当天日期，当天不再打扰 */
+  async function dismissRestockPrompt(): Promise<boolean> {
+    refreshToday()
+    return updateSettings({ restockPromptDismissedDate: today.value })
+  }
+
+  /** 「以后再说」：7 天内不再出现备份提示 */
+  async function dismissBackupPrompt(): Promise<boolean> {
+    refreshToday()
+    return updateSettings({ backupPromptDismissedDate: today.value })
+  }
+
+  async function updatePetName(name: string): Promise<boolean> {
+    const trimmed = name.trim()
+    if (!trimmed) return false
+
+    const nextSettings: Settings = { ...settings.value, petName: trimmed }
+    await appRepo.saveSettings(nextSettings)
+    settings.value = nextSettings
+
+    if (pet.value) {
+      const nextPet: PetState = { ...pet.value, name: trimmed }
+      await appRepo.savePet(nextPet)
+      pet.value = nextPet
+    }
+    return true
+  }
+
+  async function updateSettings(patch: Partial<Settings>): Promise<boolean> {
+    if (patch.reminderTime !== undefined && !isValidReminderTime(patch.reminderTime)) return false
+
+    const next: Settings = { ...settings.value, ...patch }
+    await appRepo.saveSettings(next)
+    settings.value = next
+
+    if (patch.reminderEnabled !== undefined || patch.reminderTime !== undefined) {
+      await syncReminder()
+    }
+    return true
+  }
+
+  /** 记录首次引导完成（或中途跳过）；幂等，重复调用不会重复写事件 */
+  async function completeOnboarding(options: { skipped?: boolean } = {}): Promise<boolean> {
+    if (projection.value.onboardingCompleted) return true
+    refreshToday()
+
+    await appendEvent({
+      id: createId(),
+      kind: 'onboardingComplete',
+      date: today.value,
+      skipped: options.skipped === true,
+      createdAt: nextCreatedAt(),
+    })
+    return true
+  }
+
+  async function exportSnapshot(): Promise<ExportResult | null> {
+    if (!pet.value) return null
+
+    refreshToday()
+    const deviceId = await ensureDeviceId()
+    const exportedAt = toLocalISODateTime(now())
+    const envelope = await appRepo.exportEnvelope({ deviceId, exportedAt })
+
+    // 文件已经生成后记录时间；写设置失败不影响导出结果
+    await updateSettings({ lastExportAt: exportedAt })
+
+    return {
+      filename: snapshotFileName(exportedAt),
+      content: JSON.stringify(envelope, null, 2),
+    }
+  }
+
+  function prepareImportText(raw: string): Promise<ImportPlanResult> {
+    refreshToday()
+    return prepareImport(raw, today.value)
+  }
+
+  async function applyImport(plan: ImportPlan): Promise<ImportVerification> {
+    await appRepo.replaceAll(
+      {
+        pet: plan.data.pet,
+        habits: plan.data.habits,
+        settings: plan.data.settings,
+        events: plan.data.events,
+      },
+      toLocalISODateTime(now()),
+    )
+
+    const snapshot = await appRepo.load()
+    pet.value = snapshot.pet
+    habits.value = snapshot.habits
+    settings.value = snapshot.settings
+    events.value = snapshot.events
+    syncCreatedCursor(snapshot.events)
+    maxStageReached.value = 0
+    await persistStageIfNeeded()
+
+    // 完整性核对：导入后重新投影的结果必须与预览一致
+    const mismatches: string[] = []
+    if (events.value.length !== plan.data.events.length) mismatches.push('事件条数')
+    if (projection.value.totalCheckinDays !== plan.preview.checkinDays) mismatches.push('累计天数')
+    if (projection.value.intimacy !== plan.preview.intimacy) mismatches.push('亲密度')
+    if (projection.value.reachedStageCount !== plan.preview.stageCount) mismatches.push('阶段')
+
+    return {
+      ok: mismatches.length === 0,
+      checkinDays: projection.value.totalCheckinDays,
+      intimacy: projection.value.intimacy,
+      stageCount: projection.value.reachedStageCount,
+      mismatches,
+    }
+  }
+
+  function getMonthHeatmap(monthKey: string): MonthHeatmap {
+    return buildMonthHeatmap(monthKey, events.value)
+  }
+
+  return {
+    pet,
+    habits,
+    settings,
+    events,
+    today,
+    ready,
+    loading,
+    error,
+    reminderCapability,
+    reminderStatus,
+    storagePersistence,
+    projection,
+    backupStatus,
+    activeHabits,
+    canCreateHabit,
+    isReady,
+    feedsRemaining,
+    feeding,
+    shouldPromptRestock,
+    restockPlan,
+    makeupCandidates,
+    makeupLeftThisMonth,
+    init,
+    refreshToday,
+    syncReminder,
+    addHabit,
+    updateHabit,
+    archiveHabit,
+    checkin,
+    feed,
+    buyFood,
+    restock,
+    buyDecoration,
+    equipDecoration,
+    dismissRestockPrompt,
+    dismissBackupPrompt,
+    makeup,
+    updatePetName,
+    updateSettings,
+    completeOnboarding,
+    exportSnapshot,
+    prepareImportText,
+    applyImport,
+    getMonthHeatmap,
+  }
+})
