@@ -121,7 +121,7 @@ function submit(payment: 'card' | 'points') {
 
 .makeup-popup__subtitle {
   margin: 6px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   line-height: 1.6;
 }
@@ -153,7 +153,7 @@ function submit(payment: 'card' | 'points') {
 .makeup-popup__meta {
   display: flex;
   justify-content: space-between;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
 }
 
@@ -165,7 +165,7 @@ function submit(payment: 'card' | 'points') {
 }
 
 .makeup-popup__hint--warn {
-  color: #ee0a24;
+  color: #C6001A;
 }
 
 .makeup-popup__actions {
@@ -181,7 +181,7 @@ function submit(payment: 'card' | 'points') {
   padding: 4px 8px;
   border: none;
   background: none;
-  color: #969799;
+  color: #696B6F;
   font: inherit;
   font-size: 12px;
 }

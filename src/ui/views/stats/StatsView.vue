@@ -214,7 +214,7 @@ async function handleMakeup(date: string, payment: 'card' | 'points') {
 
 .note {
   margin: 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   line-height: 1.7;
 }
@@ -265,6 +265,6 @@ async function handleMakeup(date: string, payment: 'card' | 'points') {
 
 .review-months__item.is-active {
   background: #e8f7ee;
-  color: #07a854;
+  color: #056C37;
 }
 </style>

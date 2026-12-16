@@ -98,11 +98,11 @@ const weeklyReason = computed(() =>
 
 .score-breakdown__row--off .score-breakdown__mark {
   background: #f2f3f5;
-  color: #c8c9cc;
+  color: #696B6F;
 }
 
 .score-breakdown__row--off .score-breakdown__label {
-  color: #969799;
+  color: #696B6F;
 }
 
 .score-breakdown__text {
@@ -118,18 +118,18 @@ const weeklyReason = computed(() =>
 }
 
 .score-breakdown__hint {
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
 .score-breakdown__points {
-  color: #07a854;
+  color: #056C37;
   font-size: 15px;
   font-weight: 700;
 }
 
 .score-breakdown__row--off .score-breakdown__points {
-  color: #c8c9cc;
+  color: #696B6F;
 }
 
 .score-breakdown__explain {
@@ -148,7 +148,7 @@ const weeklyReason = computed(() =>
 
 .score-breakdown__weekly {
   margin: 4px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.5;
 }
@@ -169,18 +169,18 @@ const weeklyReason = computed(() =>
 
 .score-breakdown__total strong {
   margin: 0 2px;
-  color: #07a854;
+  color: #056C37;
   font-size: 20px;
 }
 
 .score-breakdown__earned {
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
 .score-breakdown__cap {
   margin: 8px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
 }

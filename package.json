@@ -1,6 +1,6 @@
 {
   "name": "pet-habit",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "description": "手机端本地打卡养成 App（Vue3 + Vant4 + Capacitor 7）",
@@ -10,12 +10,14 @@
   "packageManager": "pnpm@10.12.4",
   "scripts": {
     "dev": "vite --host",
-    "build": "node scripts/verify-version.mjs && vue-tsc --noEmit && vite build",
+    "build": "node scripts/verify-version.mjs && vue-tsc --noEmit && vite build && node scripts/ci-e2e.mjs",
     "version:check": "node scripts/verify-version.mjs",
     "preview": "vite preview --host",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
@@ -40,6 +42,7 @@
   "devDependencies": {
     "@capacitor/cli": "^7.4.4",
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.66.0",
     "@types/node": "^22.19.1",
     "@vitejs/plugin-vue": "^6.0.2",
     "eslint": "^9.39.1",

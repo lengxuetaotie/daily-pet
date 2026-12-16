@@ -474,7 +474,7 @@ function goReview() {
   display: inline-flex;
   margin-right: 8px;
   align-items: center;
-  color: #07a854;
+  color: #056C37;
   font-size: 17px;
 }
 
@@ -490,7 +490,7 @@ function goReview() {
 
 .settings-note {
   margin: 10px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
 }
@@ -527,26 +527,26 @@ function goReview() {
 
 .habit-manage__goal {
   margin-left: 6px;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   font-weight: 400;
 }
 
 .dialog-field__hint {
   margin: 8px 16px 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
 .habit-manage__action {
   border: none;
   background: none;
-  color: #1989fa;
+  color: #0A63B8;
   font-size: 12px;
 }
 
 .habit-manage__action--danger {
-  color: #ee0a24;
+  color: #C6001A;
 }
 
 .habit-manage__add {
@@ -562,7 +562,7 @@ function goReview() {
 
 .habit-manage__archived-title {
   margin: 0 0 8px;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -572,7 +572,7 @@ function goReview() {
   padding: 4px 10px;
   border-radius: 999px;
   background: #f2f3f5;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -607,7 +607,7 @@ function goReview() {
 
 .migrate__hint {
   margin: 0 0 8px;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
 }
@@ -635,7 +635,7 @@ function goReview() {
 
 .import-preview__warn {
   margin: 0 0 12px;
-  color: #ff976a;
+  color: #A85E1C;
   font-size: 12px;
 }
 
@@ -664,7 +664,7 @@ function goReview() {
 
 .import-preview__warning {
   margin: 10px 0 0;
-  color: #f2662f;
+  color: #B23A18;
   font-size: 11px;
 }
 

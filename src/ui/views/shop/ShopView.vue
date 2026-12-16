@@ -310,7 +310,7 @@ async function handleEquip(decorationId: string) {
 
 .shop-header__subtitle {
   margin: 4px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
 }
 
@@ -332,7 +332,7 @@ async function handleEquip(decorationId: string) {
 }
 
 .wallet__label {
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -342,11 +342,11 @@ async function handleEquip(decorationId: string) {
 }
 
 .wallet__value--star {
-  color: #f2a93b;
+  color: #8A5A14;
 }
 
 .restock-cost {
-  color: #ee0a24;
+  color: #C6001A;
   font-size: 12px;
   font-weight: 600;
 }
@@ -366,12 +366,12 @@ async function handleEquip(decorationId: string) {
 }
 
 .restock-list__cost {
-  color: #969799;
+  color: #696B6F;
 }
 
 .shop-hint {
   margin: 0 0 12px;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   line-height: 1.6;
 }
@@ -407,13 +407,13 @@ async function handleEquip(decorationId: string) {
   justify-content: center;
   border-radius: 12px;
   background: #eef8f2;
-  color: #07a854;
+  color: #056C37;
   font-size: 18px;
 }
 
 .deco-card__icon {
   background: #fff8ec;
-  color: #e09a2d;
+  color: #8A5A14;
 }
 
 .food-card__main,
@@ -436,7 +436,7 @@ async function handleEquip(decorationId: string) {
   padding: 1px 7px;
   border-radius: 999px;
   background: #eef8f2;
-  color: #07a854;
+  color: #056C37;
   font-size: 11px;
   font-weight: 500;
 }
@@ -450,7 +450,7 @@ async function handleEquip(decorationId: string) {
 .food-card__desc,
 .deco-card__desc {
   margin: 4px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
 }
@@ -462,7 +462,7 @@ async function handleEquip(decorationId: string) {
 }
 
 .food-card__tag {
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
 }
 
@@ -490,7 +490,7 @@ async function handleEquip(decorationId: string) {
 
 .shop-footer {
   margin: 4px 20px 16px;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
   text-align: center;

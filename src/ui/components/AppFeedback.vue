@@ -38,11 +38,12 @@ const { message } = useFeedback()
 }
 
 .app-feedback--success {
-  background: rgba(7, 168, 84, 0.95);
+  /* 白字在品牌绿上只有 3.0:1，深绿保留成功语义并达到 6.6:1 */
+  background: rgba(5, 108, 55, 0.95);
 }
 
 .app-feedback--error {
-  background: rgba(238, 10, 36, 0.95);
+  background: rgba(198, 0, 26, 0.95);
 }
 
 .app-feedback-enter-active,

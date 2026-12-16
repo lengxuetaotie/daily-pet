@@ -155,7 +155,7 @@ const breathStyle = computed<Record<string, string>>(() => {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
-  color: #f2662f;
+  color: #B23A18;
   font-size: 11px;
   font-weight: 700;
 }

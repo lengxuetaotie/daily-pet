@@ -103,7 +103,7 @@ useDayWatcher(() => {
 
 .app-loading__eyebrow {
   margin: 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   letter-spacing: 0.6px;
 }
@@ -140,7 +140,7 @@ useDayWatcher(() => {
 
 .app-loading__note {
   margin: 4px 0 0;
-  color: #c8c9cc;
+  color: #696B6F;
   font-size: 11px;
   text-align: center;
 }

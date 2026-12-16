@@ -43,7 +43,7 @@ watch(
   min-height: 240px;
   align-items: center;
   justify-content: center;
-  color: #969799;
+  color: #696B6F;
   font-size: 13px;
 }
 </style>

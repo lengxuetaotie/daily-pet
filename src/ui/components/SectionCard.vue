@@ -49,7 +49,7 @@ withDefaults(defineProps<{ title?: string; subtitle?: string; padded?: boolean }
 
 .section-card__subtitle {
   margin: 4px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   line-height: 1.5;
 }

@@ -267,7 +267,7 @@ function startToday() {
 }
 
 .review__eyebrow {
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   letter-spacing: 0.6px;
 }
@@ -304,7 +304,7 @@ function startToday() {
 
 .screen__eyebrow {
   margin: 0;
-  color: #07a854;
+  color: #056C37;
   font-size: 12px;
   letter-spacing: 1px;
 }
@@ -333,7 +333,7 @@ function startToday() {
 
 .screen__line--muted,
 .screen__hint {
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
 }
 
@@ -352,7 +352,7 @@ function startToday() {
 }
 
 .screen__numbers span {
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -436,7 +436,7 @@ function startToday() {
 
 .share-panel__hint {
   margin: 0 0 12px;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
 }

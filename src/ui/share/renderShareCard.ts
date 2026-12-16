@@ -13,7 +13,7 @@ const HEIGHT = 1440
 const PADDING = 80
 const INK = '#1F2329'
 const SUB = '#646566'
-const MUTED = '#969799'
+const MUTED = '#696B6F'
 
 const RARITY_COLORS: Record<AchievementRarity, string> = {
   common: '#9AA7B1',

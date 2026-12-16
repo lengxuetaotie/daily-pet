@@ -110,7 +110,7 @@ const intimacyPercent = computed(() =>
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  color: #c8c9cc;
+  color: #696B6F;
 }
 
 .stage-progress__dot {
@@ -121,7 +121,7 @@ const intimacyPercent = computed(() =>
   justify-content: center;
   border-radius: 50%;
   background: #f2f3f5;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   font-weight: 600;
 }
@@ -136,22 +136,22 @@ const intimacyPercent = computed(() =>
 }
 
 .stage-progress__node--unlocked {
-  color: #07a854;
+  color: #056C37;
 }
 
 .stage-progress__node--unlocked .stage-progress__dot {
   background: rgba(7, 193, 96, 0.16);
-  color: #07a854;
+  color: #056C37;
 }
 
 .stage-progress__node--current .stage-progress__dot {
-  background: #07c160;
+  background: #056c37;
   box-shadow: 0 0 0 4px rgba(7, 193, 96, 0.16);
   color: #fff;
 }
 
 .stage-progress__node--current .stage-progress__days {
-  color: #07a854;
+  color: #056C37;
 }
 
 .stage-progress__bar-row + .stage-progress__bar-row {
@@ -186,20 +186,20 @@ const intimacyPercent = computed(() =>
 
 .stage-progress__remaining {
   margin: 6px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
 .stage-progress__done {
   margin: 0 0 8px;
-  color: #07a854;
+  color: #056C37;
   font-size: 13px;
   font-weight: 600;
 }
 
 .stage-progress__note {
   margin: 12px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
 }

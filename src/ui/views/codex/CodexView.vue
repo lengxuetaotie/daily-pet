@@ -406,7 +406,7 @@ async function toggleEquip(decorationId: string) {
 
 .codex-header__subtitle {
   margin: 4px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
 }
 
@@ -459,7 +459,7 @@ async function toggleEquip(decorationId: string) {
   padding: 2px 7px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.92);
-  color: #969799;
+  color: #696B6F;
   font-size: 10px;
 }
 
@@ -473,7 +473,7 @@ async function toggleEquip(decorationId: string) {
   margin-left: 4px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #07c160;
+  background: #056c37;
   color: #fff;
   font-size: 10px;
   font-weight: 500;
@@ -481,7 +481,7 @@ async function toggleEquip(decorationId: string) {
 
 .stage-card__meta {
   margin: 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -520,7 +520,7 @@ async function toggleEquip(decorationId: string) {
   justify-content: center;
   border-radius: 12px;
   background: #fff1d9;
-  color: #e09a2d;
+  color: #8A5A14;
   font-size: 17px;
 }
 
@@ -549,12 +549,12 @@ async function toggleEquip(decorationId: string) {
 
 .codex-deco__tag--plain {
   background: #fff1d9;
-  color: #b4741c;
+  color: #8A5A14;
 }
 
 .codex-deco__desc {
   margin: 3px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -580,7 +580,7 @@ async function toggleEquip(decorationId: string) {
   justify-content: center;
   border-radius: 12px;
   background: #f4e8ff;
-  color: #8b5cf6;
+  color: #6D28D9;
   font-size: 19px;
 }
 
@@ -595,14 +595,14 @@ async function toggleEquip(decorationId: string) {
 }
 
 .feast-card__name span {
-  color: #8b5cf6;
+  color: #6D28D9;
   font-size: 11px;
   font-weight: 500;
 }
 
 .feast-card__meta {
   margin: 4px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
 }
@@ -621,13 +621,13 @@ async function toggleEquip(decorationId: string) {
 
 .milestone-item span {
   margin-left: auto;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
 .codex-footer {
   margin: 4px 20px 16px;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
   text-align: center;
@@ -668,7 +668,7 @@ async function toggleEquip(decorationId: string) {
 .ach-filter--active {
   border-color: rgba(7, 193, 96, 0.35);
   background: #eef8f2;
-  color: #07a854;
+  color: #056C37;
   font-weight: 600;
 }
 
@@ -711,12 +711,12 @@ async function toggleEquip(decorationId: string) {
 
 .ach-badge--rare {
   background: #eef5fe;
-  color: #1989fa;
+  color: #0A63B8;
 }
 
 .ach-badge--epic {
   background: #fff3ec;
-  color: #ff976a;
+  color: #A85E1C;
 }
 
 .ach-badge--legendary {
@@ -728,7 +728,7 @@ async function toggleEquip(decorationId: string) {
 .ach-badge--locked {
   background: #ebedf0;
   box-shadow: none;
-  color: #c8c9cc;
+  color: #696B6F;
 }
 
 .ach-name {
@@ -740,39 +740,39 @@ async function toggleEquip(decorationId: string) {
 }
 
 .ach-card--locked .ach-name {
-  color: #969799;
+  color: #696B6F;
 }
 
 .ach-rarity {
   margin: 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 10px;
 }
 
 .ach-condition {
   margin: 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 10px;
   line-height: 1.5;
 }
 
 .ach-progress-text {
   margin: 0;
-  color: #c8c9cc;
+  color: #696B6F;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
 .ach-note {
   margin: 12px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 10px;
   line-height: 1.6;
   text-align: center;
 }
 
 .codex-deco__locked {
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -793,7 +793,7 @@ async function toggleEquip(decorationId: string) {
 
 .ach-detail__meta {
   margin: 4px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -834,7 +834,7 @@ async function toggleEquip(decorationId: string) {
 
 .ach-detail__note {
   margin: 16px 0 12px;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
 }

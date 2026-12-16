@@ -45,7 +45,7 @@ withDefaults(
   border-radius: 50%;
   background: #fff7e8;
   box-shadow: 0 2px 8px rgba(242, 102, 47, 0.28);
-  color: #f2662f;
+  color: #B23A18;
   opacity: 0;
   transform: translate3d(116px, 62px, 0) scale(0.85);
   animation: feed-fly-in 0.72s cubic-bezier(0.3, 0.7, 0.3, 1) both;

@@ -129,7 +129,7 @@ function openMakeup(date: string) {
 
 .month-heatmap__weekdays {
   margin-bottom: 6px;
-  color: #969799;
+  color: #696B6F;
   font-size: 10px;
   text-align: center;
 }
@@ -141,7 +141,7 @@ function openMakeup(date: string) {
   justify-content: center;
   border-radius: 8px;
   background: #f7f8fa;
-  color: #969799;
+  color: #696B6F;
   font-size: 10px;
 }
 
@@ -151,7 +151,7 @@ function openMakeup(date: string) {
 
 .month-heatmap__cell--level-1 {
   background: rgba(7, 193, 96, 0.16);
-  color: #07a854;
+  color: #056C37;
 }
 
 .month-heatmap__cell--level-2 {
@@ -160,12 +160,12 @@ function openMakeup(date: string) {
 }
 
 .month-heatmap__cell--level-3 {
-  background: rgba(7, 193, 96, 0.58);
+  background: #0b7d45;
   color: #fff;
 }
 
 .month-heatmap__cell--level-4 {
-  background: #07a854;
+  background: #056c37;
   color: #fff;
 }
 
@@ -199,7 +199,7 @@ function openMakeup(date: string) {
   align-items: center;
   justify-content: space-between;
   margin-top: 12px;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 

@@ -642,12 +642,12 @@ async function handleCheck(habitId: string) {
 }
 
 .hero-card__points {
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
 .hero-card__arrow {
-  color: #c8c9cc;
+  color: #696B6F;
 }
 
 .backup-tip {
@@ -677,7 +677,7 @@ async function handleCheck(habitId: string) {
 }
 
 .feed-intimacy__head strong {
-  color: #f2662f;
+  color: #B23A18;
   font-size: 14px;
 }
 
@@ -709,7 +709,7 @@ async function handleCheck(habitId: string) {
   padding: 3px 10px;
   border-radius: 999px;
   background: rgba(7, 193, 96, 0.12);
-  color: #07a854;
+  color: #056C37;
   font-size: 12px;
   font-weight: 600;
 }
@@ -727,13 +727,13 @@ async function handleCheck(habitId: string) {
 
 .habit-rested-hint {
   margin: 12px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
 }
 
 .habit-actions__hint {
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -756,7 +756,7 @@ async function handleCheck(habitId: string) {
 .habit-empty__hint {
   max-width: 260px;
   margin: 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   line-height: 1.7;
 }
@@ -798,7 +798,7 @@ async function handleCheck(habitId: string) {
 
 .habit-empty__chip-hint {
   margin-left: auto;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -822,7 +822,7 @@ async function handleCheck(habitId: string) {
 
 .feed-hint {
   margin: 10px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   line-height: 1.6;
 }
@@ -851,7 +851,7 @@ async function handleCheck(habitId: string) {
   padding: 4px 8px;
   border: none;
   background: none;
-  color: #969799;
+  color: #696B6F;
   font: inherit;
   font-size: 12px;
 }
@@ -877,7 +877,7 @@ async function handleCheck(habitId: string) {
 }
 
 .makeup-banner__meta {
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 </style>

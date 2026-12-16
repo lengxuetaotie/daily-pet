@@ -27,3 +27,9 @@ ios/DerivedData
 .vscode/*
 !.vscode/extensions.json
 *.log
+
+# Playwright：失败截图 / trace / HTML 报告只作为 CI 产物，不入库
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/

@@ -246,7 +246,7 @@ async function handleStroke() {
 }
 
 .growth-forecast__label {
-  color: #07a854;
+  color: #056C37;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.4px;
@@ -261,7 +261,7 @@ async function handleStroke() {
 
 .growth-forecast__basis {
   margin: 4px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
 }
@@ -296,7 +296,7 @@ async function handleStroke() {
 
 .pet-hero__stroke {
   margin: 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -315,7 +315,7 @@ async function handleStroke() {
 
 .pet-hero__deco {
   margin: 0;
-  color: #b4741c;
+  color: #8A5A14;
   font-size: 11px;
 }
 
@@ -350,7 +350,7 @@ async function handleStroke() {
 
 .mood-card__note {
   margin: 8px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   line-height: 1.6;
 }
@@ -385,7 +385,7 @@ async function handleStroke() {
 }
 
 .shop-entry__meta {
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
 }
 
@@ -403,7 +403,7 @@ async function handleStroke() {
 
 .deco-block__empty {
   margin: 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   line-height: 1.6;
 }
@@ -428,7 +428,7 @@ async function handleStroke() {
 .deco-chip em {
   padding: 0 6px;
   border-radius: 999px;
-  background: #07c160;
+  background: #056c37;
   color: #fff;
   font-size: 10px;
   font-style: normal;

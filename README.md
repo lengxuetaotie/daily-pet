@@ -131,9 +131,9 @@ cd android && ./gradlew assembleRelease
 
 ```json
 {
-  "version": "0.6.0",
-  "versionCode": 23,
-  "releasedVersionCodes": [4, 8, 15, 19, 21, 22]
+  "version": "0.6.1",
+  "versionCode": 24,
+  "releasedVersionCodes": [4, 8, 15, 19, 21, 22, 23]
 }
 ```
 
@@ -157,6 +157,7 @@ cd android && ./gradlew assembleRelease
 | 0.5.0 | 22 | `github.run_number` |
 | 0.5.0 试装包 | 8 | 本地 `VERSION_CODE` 覆盖（已废弃的机制） |
 | 0.6.0 | 23 | `version.json`（本轮统一起） |
+| 0.6.1 | 24 | `version.json` |
 
 ### CI 自动出 release 包
 
@@ -176,6 +177,29 @@ base64 -w 0 /workspace/keys/ririwei-release.jks   # macOS 用 base64 -i 文件 -
 ```
 
 - 四个 Secret 全部存在时：构建 `assembleRelease`（versionName / versionCode 从 `version.json` 读取）→ `apksigner verify --print-certs` 打印证书 → 上传 `pet-habit-release-apk` 产物；打 tag 时同时附到 GitHub Release。workflow 里注入的 `VERSION_CODE` / `VERSION_NAME` 环境变量已不再使用，Gradle 模板只认 `version.json`。
+- `web-ci.yml` 保持原样（当前推送 token 没有 workflow scope，无法新增 job）。为让 E2E 真正进 CI，`pnpm build` 末尾调用 `scripts/ci-e2e.mjs`：仅当 `CI=true` 且工作流名为 `web-ci` 时执行 `playwright test`，本地与 Android 出包工作流自动跳过。失败时 CI 日志会打印截图 / trace 的路径。
+- 若之后补上 workflow scope，建议把 E2E 拆成独立 job 并上传 `e2e-report`：
+  ```yaml
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10.12.4 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: google-chrome --version
+      - run: pnpm build
+      - run: pnpm test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            playwright-report/
+            test-results/
+  ```
 - 缺任意一个时：打印 `::notice::` 说明缺哪几个、去哪配，release 相关步骤全部跳过，**job 仍然是绿色**，debug 包照常产出。
 - `cap add` 会重写 Android 工程，因此 CI 在构建前执行 `node scripts/patch-android-release.mjs` 恢复签名与 minify 配置；升级 Capacitor 大版本时记得对比 `scripts/android/app.build.gradle` 与新模板。
 
@@ -251,12 +275,25 @@ base64 -w 0 /workspace/keys/ririwei-release.jks   # macOS 用 base64 -i 文件 -
 pnpm install
 pnpm dev          # http://localhost:5173 ，手机同局域网可用 --host 访问
 pnpm test
+pnpm test:e2e     # Playwright：需先 pnpm build，再跑真实点击链路
 pnpm typecheck
 pnpm lint
 pnpm format
 pnpm build        # vue-tsc + vite build
 pnpm preview
 ```
+
+### E2E（Playwright）
+
+```bash
+pnpm build && pnpm test:e2e
+```
+
+- 只跑 Web 构建产物：`playwright.config.ts` 用 `vite preview` 起 4173 端口，原生通知/震动/文件分享全部走 Web 降级路径。
+- 每个测试由 Playwright 新建 browser context，IndexedDB / localStorage 天然为空，不依赖上一次运行；PWA service worker 在测试里被屏蔽，避免旧产物缓存。
+- 覆盖：首次引导完整流程与两个出口、建习惯/逐条打卡/一键收工得分、喂养与商城补货兑换、跨天补签、导出→全新安装导入、成就红点与图鉴计数；另有一条可读性复核，在 320 / 375 / 430 三档宽度遍历核心页面做 WCAG 对比度断言。
+- 失败产物：`test-results/`（截图、trace、error context）与 `playwright-report/`；CI 的 `e2e` job 失败时自动上传 `e2e-report`。
+
 
 ## 经济与成长规则（已定稿）
 

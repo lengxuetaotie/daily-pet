@@ -39,6 +39,9 @@ export interface AppRepository {
 }
 
 export function createAppRepository(database: AppDatabase): AppRepository {
+  // 导入数据可能来自 Pinia / Vue ref（响应式 Proxy），写库前转纯数据
+  const toPlain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
   const events = createEventRepository(database)
   const snapshot = createSnapshotRepository(database)
   const meta = createMetaRepository(database)
@@ -88,6 +91,8 @@ export function createAppRepository(database: AppDatabase): AppRepository {
     },
 
     async replaceAll(data, backupAt) {
+      // 导入预览存在 Vue ref 里，传进来可能是响应式 Proxy；先降级成纯数据再写库
+      const plain = toPlain(data)
       await database.transaction(
         'rw',
         [database.events, database.snapshot, database.backups, database.meta],
@@ -104,12 +109,12 @@ export function createAppRepository(database: AppDatabase): AppRepository {
           )
 
           await database.events.clear()
-          if (data.events.length > 0) await database.events.bulkAdd(data.events)
+          if (plain.events.length > 0) await database.events.bulkAdd(plain.events)
 
           await database.snapshot.bulkPut([
-            { key: 'pet', value: data.pet },
-            { key: 'habits', value: data.habits },
-            { key: 'settings', value: data.settings },
+            { key: 'pet', value: plain.pet },
+            { key: 'habits', value: plain.habits },
+            { key: 'settings', value: plain.settings },
           ])
         },
       )

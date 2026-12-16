@@ -377,7 +377,7 @@ async function skipOnboarding() {
 }
 
 .onboarding__link--muted {
-  color: #969799;
+  color: #696B6F;
 }
 
 .onboarding__progress {
@@ -409,7 +409,7 @@ async function skipOnboarding() {
 
 .onboarding__eyebrow {
   margin: 0;
-  color: #07a854;
+  color: #056C37;
   font-size: 12px;
   letter-spacing: 0.04em;
 }
@@ -473,7 +473,7 @@ async function skipOnboarding() {
 
 .onboarding__card-title {
   margin: 0 0 8px;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
 }
 
@@ -482,7 +482,7 @@ async function skipOnboarding() {
   align-items: center;
   gap: 6px;
   margin: 0 0 6px;
-  color: #07a854;
+  color: #056C37;
   font-size: 14px;
   font-weight: 600;
 }
@@ -542,7 +542,7 @@ async function skipOnboarding() {
 }
 
 .onboarding__template-hint {
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -565,7 +565,7 @@ async function skipOnboarding() {
 
 .onboarding__hint {
   margin: 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   line-height: 1.7;
 }

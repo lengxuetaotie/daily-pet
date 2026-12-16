@@ -258,13 +258,13 @@ function submit() {
 .habit-editor__type--active {
   border-color: #07c160;
   background: rgba(7, 193, 96, 0.08);
-  color: #07a854;
+  color: #056C37;
   font-weight: 600;
 }
 
 .habit-editor__hint {
   margin: 8px 0 0;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   line-height: 1.6;
 }

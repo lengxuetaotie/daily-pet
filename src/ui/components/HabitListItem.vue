@@ -173,7 +173,7 @@ function onCheck() {
 }
 
 .habit-item__meta {
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
 }
 
@@ -219,11 +219,11 @@ function onCheck() {
 }
 
 .habit-item__rested-icon {
-  color: #c8c9cc;
+  color: #696B6F;
 }
 
 .habit-item__pending {
-  color: #969799;
+  color: #696B6F;
   font-size: 18px;
 }
 </style>

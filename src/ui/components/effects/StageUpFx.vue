@@ -77,7 +77,7 @@ defineProps<{
 }
 
 .stage-up__badge {
-  color: #f2662f;
+  color: #B23A18;
   font-size: 12px;
   letter-spacing: 0.12em;
 }

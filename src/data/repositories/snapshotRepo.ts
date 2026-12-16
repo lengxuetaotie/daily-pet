@@ -54,7 +54,8 @@ export function createSnapshotRepository(database: AppDatabase): SnapshotReposit
     },
 
     async addBackup(data, at) {
-      await database.backups.add({ at, data })
+      // 数据可能来自 Pinia / Vue ref（响应式 Proxy），结构化克隆前必须转纯数据
+      await database.backups.add(toPlain({ at, data }))
       const backups = await database.backups.orderBy('seq').toArray()
       const expired = backups.slice(0, Math.max(0, backups.length - MAX_BACKUPS))
       if (expired.length > 0) {

@@ -13,6 +13,31 @@
 /* 按需引入的 Vant 样式会晚于业务样式注入，这里提高优先级保证主题变量生效 */
 :root:root {
   --van-primary-color: #07c160;
+  /* 可读性：Vant 默认的 #969799 / #c8c9cc 小字在浅底上只有 2.9:1 / 1.7:1 */
+  --van-text-color-2: #696b6f;
+  /* 选中的 Tab 文字属于小字，用主色深阶而不是品牌填充色 #07c160 */
+  --van-tabbar-item-active-color: #056c37;
+}
+
+/* plain 主按钮：白底上的品牌绿文字只有 2.4:1，统一换成主色深阶。
+   Vant 样式晚于业务样式注入，这里用 :root:root 提高优先级。 */
+:root:root .van-button--primary.van-button--plain {
+  border-color: #056c37;
+  color: #056c37;
+}
+
+:root:root .van-button--primary.van-button--plain .van-button__text {
+  color: #056c37;
+}
+
+/* plain 警告按钮：白底上的 #FF976A 只有 2.1:1，改为暖色文字深阶 */
+:root:root .van-button--warning.van-button--plain {
+  border-color: #a85e1c;
+  color: #a85e1c;
+}
+
+:root:root .van-button--warning.van-button--plain .van-button__text {
+  color: #a85e1c;
 }
 
 * {
@@ -59,7 +84,7 @@ body {
 
 .page__eyebrow {
   margin: 0 0 6px;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -118,7 +143,7 @@ body {
 
 .profile-card__hint {
   margin-top: 4px;
-  color: #969799;
+  color: #696B6F;
   font-size: 12px;
 }
 

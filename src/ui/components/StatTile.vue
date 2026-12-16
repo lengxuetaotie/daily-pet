@@ -46,7 +46,7 @@ withDefaults(
 }
 
 .stat-tile__label {
-  color: #969799;
+  color: #696B6F;
   font-size: 11px;
   white-space: nowrap;
 }
@@ -56,7 +56,7 @@ withDefaults(
 }
 
 .stat-tile--primary .stat-tile__value {
-  color: #07a854;
+  color: #056C37;
 }
 
 .stat-tile--warm {
@@ -64,6 +64,6 @@ withDefaults(
 }
 
 .stat-tile--warm .stat-tile__value {
-  color: #f2662f;
+  color: #B23A18;
 }
 </style>

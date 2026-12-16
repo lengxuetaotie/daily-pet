@@ -33,7 +33,7 @@ defineProps<{
 }
 
 .score-pop__line {
-  color: #f2662f;
+  color: #B23A18;
   font-size: 15px;
   font-weight: 700;
   line-height: 1.3;
