@@ -34,7 +34,12 @@ const classes = computed(() => [
   >
     <span class="pet-avatar__aura" />
     <span class="pet-avatar__breath">
-      <PetStageArt class="pet-avatar__art" :stage-index="stageIndex" :mood="mood" :decoration="decoration" />
+      <PetStageArt
+        class="pet-avatar__art"
+        :stage-index="stageIndex"
+        :mood="mood"
+        :decoration="decoration"
+      />
     </span>
     <span v-if="stageIndex > 0" class="pet-avatar__badge">{{ stageIndex }}</span>
   </div>
@@ -75,15 +80,16 @@ const classes = computed(() => [
   height: 92%;
   align-items: center;
   justify-content: center;
-  animation: pet-breathe 3.8s ease-in-out infinite;
-  will-change: transform;
+  animation: pet-breathe 3.4s ease-in-out infinite;
 }
 
 .pet-avatar__art {
   position: relative;
   width: 100%;
   height: 100%;
-  transition: transform 0.6s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.6s ease;
+  transition:
+    transform 0.6s cubic-bezier(0.22, 0.61, 0.36, 1),
+    opacity 0.6s ease;
 }
 
 /* 心情切换：蔫下去 / 恢复都走 transform + opacity */
@@ -97,13 +103,16 @@ const classes = computed(() => [
   transform: translate3d(0, 3px, 0) scale(0.93);
 }
 
-/* 喂食动作：咀嚼与满足都是一次性 transform 动画，不阻塞点击 */
+/* 喂食动作：咀嚼与满足都是一次性 transform 动画，不阻塞点击
+   咀嚼 480ms 只播一轮，接满足回弹 900ms，与 HomeView 的 480 / 1500ms 切换对齐 */
 .pet-avatar--chew .pet-avatar__art {
-  animation: pet-chew 0.5s ease-in-out 2;
+  animation: pet-chew 0.48s ease-in-out 1;
+  will-change: transform;
 }
 
 .pet-avatar--satisfied .pet-avatar__art {
   animation: pet-satisfied 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) 1;
+  will-change: transform;
 }
 
 .pet-avatar--satisfied .pet-avatar__aura {
@@ -117,7 +126,7 @@ const classes = computed(() => [
     transform: translate3d(0, 0, 0) scale(1);
   }
   50% {
-    transform: translate3d(0, -3%, 0) scale(1.025);
+    transform: translate3d(0, -3%, 0) scale(1.02);
   }
 }
 
@@ -136,7 +145,7 @@ const classes = computed(() => [
     transform: translate3d(0, 0, 0) scale(1);
   }
   35% {
-    transform: translate3d(0, -6%, 0) scale(1.05);
+    transform: translate3d(0, -4%, 0) scale(1.03);
   }
   70% {
     transform: translate3d(0, 0, 0) scale(1.01);

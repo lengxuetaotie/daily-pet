@@ -1,12 +1,24 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 
 import type { Mood } from '@/domain/types'
+import {
+  PET_CENTER_X,
+  PET_MOUTH_HALF_WIDTH,
+  PET_MOOD_LOOKS,
+  petBlobPath,
+  petCatEarPath,
+  petDecorationAnchors,
+  petEarAngle,
+  petPoseTransform,
+  petTailPuffs,
+  resolvePetStage,
+} from '@/ui/theme/petLook'
+import { PET_COLORS, PET_DECOR_COLORS, PET_MOOD_FILTERS } from '@/ui/theme/tokens'
 
 /**
- * 四阶段宠物形态占位插画。
- * 资源可整体替换：外部只需继续传 stageIndex / mood / decoration，
- * 形态差异不得参与任何数值或阶段规则。
+ * A 方向「麻薯团子」：同一只糯米团子随阶段长大。
+ * 外部只依赖 stageIndex / mood / decoration 三个入参，造型参数全部来自 theme/petLook.ts。
  */
 const props = withDefaults(
   defineProps<{
@@ -18,190 +30,441 @@ const props = withDefaults(
   { decoration: null },
 )
 
-const stage = computed(() => Math.min(Math.max(props.stageIndex, 0), 3))
+/** 同页多个实例（今日 / 养成 / 图鉴）必须用各自的渐变 id，否则会互相覆盖 */
+const uid = useId()
+const gradientIds = computed(() => {
+  const prefix = `pet-a-${uid}`
+  return {
+    body: `${prefix}-body`,
+    shade: `${prefix}-shade`,
+    highlight: `${prefix}-hi`,
+    blush: `${prefix}-blush`,
+  }
+})
 
-const face = computed(
-  () =>
-    [
-      { eyeY: 76, eyeGap: 10, eyeRx: 3.2, mouthY: 87, cheekY: 84, cheekGap: 17 },
-      { eyeY: 69, eyeGap: 11, eyeRx: 3.5, mouthY: 80, cheekY: 77, cheekGap: 19 },
-      { eyeY: 63, eyeGap: 12, eyeRx: 3.9, mouthY: 74, cheekY: 71, cheekGap: 21 },
-      { eyeY: 59, eyeGap: 13, eyeRx: 4.2, mouthY: 70, cheekY: 67, cheekGap: 22 },
-    ][stage.value]!,
-)
+const stage = computed(() => resolvePetStage(props.stageIndex))
+const mood = computed(() => PET_MOOD_LOOKS[props.mood])
+const pose = computed(() => petPoseTransform(mood.value))
+const anchors = computed(() => petDecorationAnchors(stage.value))
+const tailPuffs = computed(() => petTailPuffs(stage.value))
+const filter = computed(() => PET_MOOD_FILTERS[props.mood])
 
-const scarfY = computed(() => [90, 88, 84, 80][stage.value]!)
-const hatY = computed(() => [50, 39, 31, 25][stage.value]!)
-const hatBrim = computed(() => [18, 21, 23, 25][stage.value]!)
-const charmY = computed(() => scarfY.value + 11)
-const eyesClosed = computed(() => props.mood === 'sad' || props.mood === 'down')
+const eyeLeftX = computed(() => PET_CENTER_X - stage.value.eyeGap / 2)
+const eyeRightX = computed(() => PET_CENTER_X + stage.value.eyeGap / 2)
+const leftEarX = computed(() => PET_CENTER_X - stage.value.earX)
+const rightEarX = computed(() => PET_CENTER_X + stage.value.earX)
+const leftEarAngle = computed(() => petEarAngle(stage.value, mood.value, 'left'))
+const rightEarAngle = computed(() => petEarAngle(stage.value, mood.value, 'right'))
+const leftArmX = computed(() => PET_CENTER_X - stage.value.rx + 1.5)
+const rightArmX = computed(() => PET_CENTER_X + stage.value.rx - 1.5)
+const armY = computed(() => stage.value.cy + stage.value.ry * 0.3)
+const catEarHeight = computed(() => stage.value.earSize * 1.15)
+
+/** 阶段 4 的星屑：位置固定，仅随阶段圆心上下平移 */
+const stars = computed(() => {
+  const cy = stage.value.cy
+  const spec = [
+    { cx: 38, cy: cy - 26, r: 4.2, fill: PET_COLORS.highlight, opacity: 0.95 },
+    { cx: 82, cy: cy - 20, r: 3.4, fill: PET_COLORS.highlight, opacity: 0.85 },
+    { cx: 60, cy: cy - 36, r: 3, fill: PET_COLORS.star, opacity: 0.9 },
+  ]
+  return spec.map((item) => ({ ...item, d: starPath(item.cx, item.cy, item.r) }))
+})
+
+function starPath(cx: number, cy: number, size: number): string {
+  const k = size * 0.34
+  return [
+    `M ${cx} ${cy - size}`,
+    `Q ${cx + k} ${cy - k} ${cx + size} ${cy}`,
+    `Q ${cx + k} ${cy + k} ${cx} ${cy + size}`,
+    `Q ${cx - k} ${cy + k} ${cx - size} ${cy}`,
+    `Q ${cx - k} ${cy - k} ${cx} ${cy - size} Z`,
+  ].join(' ')
+}
+
+function round(value: number): number {
+  return Math.round(value * 100) / 100
+}
 </script>
 
 <template>
   <svg
     class="pet-art"
-    :class="`pet-art--mood-${mood}`"
+    :class="`pet-art--mood-${props.mood}`"
+    :style="{ filter }"
     viewBox="0 0 120 120"
     role="presentation"
     aria-hidden="true"
   >
     <defs>
-      <linearGradient id="pet-art-body" x1="0" y1="0" x2="0.4" y2="1">
-        <stop offset="0" stop-color="#b6f4d0" />
-        <stop offset="0.7" stop-color="#4cd98d" />
+      <linearGradient :id="gradientIds.body" x1="0.2" y1="0" x2="0.25" y2="1">
+        <stop offset="0" :stop-color="PET_COLORS.bodyTop" />
+        <stop offset="0.58" :stop-color="PET_COLORS.bodyMid" />
+        <stop offset="1" :stop-color="PET_COLORS.bodyBottom" />
       </linearGradient>
-      <linearGradient id="pet-art-fluff" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#ffffff" stop-opacity="0.85" />
-        <stop offset="1" stop-color="#d8f7e5" stop-opacity="0.4" />
-      </linearGradient>
-      <linearGradient id="pet-art-wing" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#c9b6ff" stop-opacity="0.75" />
-        <stop offset="1" stop-color="#8fd8ff" stop-opacity="0.15" />
-      </linearGradient>
+      <radialGradient :id="gradientIds.shade" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" :stop-color="PET_COLORS.shadow" stop-opacity="0.55" />
+        <stop offset="1" :stop-color="PET_COLORS.shadow" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient :id="gradientIds.highlight" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" :stop-color="PET_COLORS.highlight" stop-opacity="0.95" />
+        <stop offset="1" :stop-color="PET_COLORS.highlight" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient :id="gradientIds.blush" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" :stop-color="PET_COLORS.blush" stop-opacity="0.95" />
+        <stop offset="1" :stop-color="PET_COLORS.blush" stop-opacity="0" />
+      </radialGradient>
     </defs>
 
-    <!-- 阶段 4：羁绊形态（光环 + 翼饰 + 王冠耳） -->
-    <g v-if="stage === 3" class="pet-art__aura">
-      <path d="M22 92 Q6 62 30 40 Q22 70 38 84 Z" fill="url(#pet-art-wing)" />
-      <path d="M98 92 Q114 62 90 40 Q98 70 82 84 Z" fill="url(#pet-art-wing)" />
-      <circle cx="60" cy="58" r="46" fill="none" stroke="#c9b6ff" stroke-opacity="0.35" stroke-width="2" />
-      <path d="M60 8 l3 7 7 1 -5 5 1 7 -6 -4 -6 4 1 -7 -5 -5 7 -1z" fill="#f2c14e" />
-    </g>
+    <g class="pet-art__pose" :transform="pose">
+      <ellipse
+        class="pet-art__shadow"
+        :cx="PET_CENTER_X"
+        cy="106.5"
+        :rx="round(stage.rx * 0.7)"
+        ry="4"
+        :fill="PET_COLORS.shadow"
+        opacity="0.26"
+      />
 
-    <!-- 身体：四个阶段轮廓不同 -->
-    <g>
-      <!-- 阶段 1：幼崽，蛋形短身、小耳、无尾 -->
-      <g v-if="stage === 0">
-        <ellipse cx="60" cy="82" rx="27" ry="26" fill="url(#pet-art-body)" />
-        <path d="M40 60 Q36 48 48 52 Z" fill="#7ee0a9" />
-        <path d="M80 60 Q84 48 72 52 Z" fill="#7ee0a9" />
-        <ellipse cx="48" cy="104" rx="7" ry="4" fill="#7ee0a9" />
-        <ellipse cx="72" cy="104" rx="7" ry="4" fill="#7ee0a9" />
-      </g>
-
-      <!-- 阶段 2：熟悉，标准猫形 + 短尾 -->
-      <g v-else-if="stage === 1">
-        <path d="M86 88 Q104 84 100 68" stroke="#7ee0a9" stroke-width="7" fill="none" stroke-linecap="round" />
-        <rect x="37" y="50" width="46" height="48" rx="23" fill="url(#pet-art-body)" />
-        <path d="M45 54 L36 22 L62 44 Z" fill="#7ee0a9" />
-        <path d="M75 54 L84 22 L58 44 Z" fill="#7ee0a9" />
-        <ellipse cx="49" cy="99" rx="7" ry="4" fill="#7ee0a9" />
-        <ellipse cx="71" cy="99" rx="7" ry="4" fill="#7ee0a9" />
-      </g>
-
-      <!-- 阶段 3：亲密，身形更大、耳簇 + 长尾 + 胸毛 -->
-      <g v-else-if="stage === 2">
-        <path d="M88 96 Q112 88 104 62" stroke="#7ee0a9" stroke-width="8" fill="none" stroke-linecap="round" />
-        <rect x="30" y="42" width="60" height="58" rx="28" fill="url(#pet-art-body)" />
-        <path d="M41 48 L30 14 L60 36 Z" fill="#7ee0a9" />
-        <path d="M79 48 L90 14 L60 36 Z" fill="#7ee0a9" />
-        <path d="M33 20 L38 28 L42 18 Z" fill="#b6f4d0" />
-        <path d="M87 20 L82 28 L78 18 Z" fill="#b6f4d0" />
-        <ellipse cx="60" cy="88" rx="17" ry="12" fill="url(#pet-art-fluff)" />
-        <ellipse cx="46" cy="103" rx="8" ry="4" fill="#7ee0a9" />
-        <ellipse cx="74" cy="103" rx="8" ry="4" fill="#7ee0a9" />
-      </g>
-
-      <!-- 阶段 4：羁绊，长身、王冠耳 + 胸饰 -->
-      <g v-else>
-        <path d="M90 100 Q118 90 108 60" stroke="#7ee0a9" stroke-width="9" fill="none" stroke-linecap="round" />
-        <rect x="26" y="36" width="68" height="66" rx="32" fill="url(#pet-art-body)" />
-        <path d="M37 42 L26 4 L60 30 Z" fill="#7ee0a9" />
-        <path d="M83 42 L94 4 L60 30 Z" fill="#7ee0a9" />
-        <path d="M29 9 L35 19 L40 7 Z" fill="#f2c14e" />
-        <path d="M91 9 L85 19 L80 7 Z" fill="#f2c14e" />
-        <ellipse cx="60" cy="84" rx="20" ry="14" fill="url(#pet-art-fluff)" />
-        <circle cx="60" cy="92" r="5" fill="#f2c14e" />
-        <ellipse cx="45" cy="106" rx="8" ry="4" fill="#7ee0a9" />
-        <ellipse cx="75" cy="106" rx="8" ry="4" fill="#7ee0a9" />
-      </g>
-    </g>
-
-    <!-- 五官：随心情变化，不属于阶段规则 -->
-    <g>
-      <template v-if="eyesClosed">
-        <path
-          :d="`M ${60 - face.eyeGap - 4} ${face.eyeY - 1} Q ${60 - face.eyeGap} ${face.eyeY + 3} ${60 - face.eyeGap + 4} ${face.eyeY - 1}`"
-          stroke="#1f3d2c"
-          stroke-width="2.6"
-          stroke-linecap="round"
-          fill="none"
+      <g v-if="stage.index === 3" class="pet-art__aura">
+        <circle
+          :cx="PET_CENTER_X"
+          :cy="round(stage.cy)"
+          :r="round(stage.rx + 15)"
+          :fill="`url(#${gradientIds.highlight})`"
+          opacity="0.5"
         />
         <path
-          :d="`M ${60 + face.eyeGap - 4} ${face.eyeY - 1} Q ${60 + face.eyeGap} ${face.eyeY + 3} ${60 + face.eyeGap + 4} ${face.eyeY - 1}`"
-          stroke="#1f3d2c"
-          stroke-width="2.6"
-          stroke-linecap="round"
-          fill="none"
+          v-for="star in stars"
+          :key="`${star.cx}-${star.cy}`"
+          :d="star.d"
+          :fill="star.fill"
+          :opacity="star.opacity"
         />
-      </template>
-      <template v-else>
-        <g class="pet-art__eyes">
-          <ellipse :cx="60 - face.eyeGap" :cy="face.eyeY" :rx="face.eyeRx" :ry="face.eyeRx * 1.25" fill="#1f3d2c" />
-          <ellipse :cx="60 + face.eyeGap" :cy="face.eyeY" :rx="face.eyeRx" :ry="face.eyeRx * 1.25" fill="#1f3d2c" />
-          <circle :cx="60 - face.eyeGap - 1.2" :cy="face.eyeY - 1.4" r="1" fill="#fff" />
-          <circle :cx="60 + face.eyeGap - 1.2" :cy="face.eyeY - 1.4" r="1" fill="#fff" />
+      </g>
+
+      <!-- 尾巴：绒球叠圆，阶段 1 没有尾巴 -->
+      <g
+        v-if="tailPuffs.length > 0"
+        class="pet-art__tail"
+        :transform="`rotate(${mood.tailRotate} ${round(stage.tailX)} ${round(stage.tailY)})`"
+      >
+        <circle
+          v-for="puff in tailPuffs"
+          :key="`${puff.cx}-${puff.cy}`"
+          :cx="round(puff.cx)"
+          :cy="round(puff.cy)"
+          :r="puff.r"
+          :fill="PET_COLORS.ear"
+        />
+      </g>
+
+      <!-- 耳朵：豆点耳 → 圆角猫耳，旋转轴固定在耳基座 -->
+      <g class="pet-art__ears">
+        <g :transform="`rotate(${leftEarAngle} ${round(leftEarX)} ${round(stage.earBaseY)})`">
+          <ellipse
+            v-if="stage.ear === 'nub'"
+            :cx="round(leftEarX)"
+            :cy="round(stage.earBaseY)"
+            :rx="round(stage.earSize * 0.55)"
+            :ry="stage.earSize"
+            :fill="PET_COLORS.ear"
+          />
+          <template v-else>
+            <path
+              :d="petCatEarPath(leftEarX, stage.earBaseY, stage.earSize, catEarHeight)"
+              :fill="PET_COLORS.ear"
+            />
+            <path
+              :d="
+                petCatEarPath(leftEarX, stage.earBaseY - 2, stage.earSize * 0.5, catEarHeight * 0.6)
+              "
+              :fill="PET_COLORS.innerEar"
+              opacity="0.9"
+            />
+          </template>
         </g>
-      </template>
+        <g :transform="`rotate(${rightEarAngle} ${round(rightEarX)} ${round(stage.earBaseY)})`">
+          <ellipse
+            v-if="stage.ear === 'nub'"
+            :cx="round(rightEarX)"
+            :cy="round(stage.earBaseY)"
+            :rx="round(stage.earSize * 0.55)"
+            :ry="stage.earSize"
+            :fill="PET_COLORS.ear"
+          />
+          <template v-else>
+            <path
+              :d="petCatEarPath(rightEarX, stage.earBaseY, stage.earSize, catEarHeight)"
+              :fill="PET_COLORS.ear"
+            />
+            <path
+              :d="
+                petCatEarPath(
+                  rightEarX,
+                  stage.earBaseY - 2,
+                  stage.earSize * 0.5,
+                  catEarHeight * 0.6,
+                )
+              "
+              :fill="PET_COLORS.innerEar"
+              opacity="0.9"
+            />
+          </template>
+        </g>
+      </g>
 
-      <ellipse :cx="60 - face.cheekGap" :cy="face.cheekY" :rx="5" :ry="3" fill="#ff9d9d" opacity="0.45" />
-      <ellipse :cx="60 + face.cheekGap" :cy="face.cheekY" :rx="5" :ry="3" fill="#ff9d9d" opacity="0.45" />
+      <g class="pet-art__body">
+        <path :d="petBlobPath(stage)" :fill="`url(#${gradientIds.body})`" />
+        <ellipse
+          :cx="PET_CENTER_X"
+          :cy="round(stage.cy + stage.ry * 0.6)"
+          :rx="round(stage.rx * 0.82)"
+          :ry="round(stage.ry * 0.5)"
+          :fill="`url(#${gradientIds.shade})`"
+        />
+        <ellipse
+          :cx="round(PET_CENTER_X - stage.rx * 0.3)"
+          :cy="round(stage.cy - stage.ry * 0.6)"
+          :rx="round(stage.rx * 0.42)"
+          :ry="round(stage.ry * 0.26)"
+          :fill="`url(#${gradientIds.highlight})`"
+          :transform="`rotate(-18 ${round(PET_CENTER_X - stage.rx * 0.3)} ${round(stage.cy - stage.ry * 0.6)})`"
+        />
+        <ellipse
+          :cx="round(PET_CENTER_X - stage.rx * 0.38)"
+          cy="104"
+          rx="7"
+          ry="3.8"
+          :fill="PET_COLORS.foot"
+        />
+        <ellipse
+          :cx="round(PET_CENTER_X + stage.rx * 0.38)"
+          cy="104"
+          rx="7"
+          ry="3.8"
+          :fill="PET_COLORS.foot"
+        />
+        <template v-if="stage.arms">
+          <ellipse
+            :cx="round(leftArmX)"
+            :cy="round(armY)"
+            rx="4.6"
+            ry="8"
+            :fill="PET_COLORS.ear"
+            :transform="`rotate(-16 ${round(leftArmX)} ${round(armY)})`"
+          />
+          <ellipse
+            :cx="round(rightArmX)"
+            :cy="round(armY)"
+            rx="4.6"
+            ry="8"
+            :fill="PET_COLORS.ear"
+            :transform="`rotate(16 ${round(rightArmX)} ${round(armY)})`"
+          />
+        </template>
+      </g>
 
-      <path
-        v-if="mood === 'happy'"
-        :d="`M ${60 - 6} ${face.mouthY - 1} Q 60 ${face.mouthY + 5} ${60 + 6} ${face.mouthY - 1}`"
-        stroke="#1f3d2c"
-        stroke-width="2.4"
-        stroke-linecap="round"
-        fill="none"
-      />
-      <path
-        v-else-if="mood === 'normal'"
-        :d="`M ${60 - 5} ${face.mouthY} L ${60 + 5} ${face.mouthY}`"
-        stroke="#1f3d2c"
-        stroke-width="2.2"
-        stroke-linecap="round"
-        fill="none"
-      />
-      <path
-        v-else
-        :d="`M ${60 - 5} ${face.mouthY + 2} Q 60 ${face.mouthY - 4} ${60 + 5} ${face.mouthY + 2}`"
-        stroke="#1f3d2c"
-        stroke-width="2.2"
-        stroke-linecap="round"
-        fill="none"
-      />
-      <path v-if="mood === 'sad'" :d="`M 74 ${face.eyeY + 5} q 2 4 0 6`" stroke="#7cc7f7" stroke-width="2" fill="none" />
-    </g>
+      <g class="pet-art__face">
+        <ellipse
+          :cx="round(eyeLeftX - stage.cheekOffset)"
+          :cy="round(stage.cheekY)"
+          rx="8"
+          ry="4.4"
+          :fill="`url(#${gradientIds.blush})`"
+          :opacity="mood.blush"
+        />
+        <ellipse
+          :cx="round(eyeRightX + stage.cheekOffset)"
+          :cy="round(stage.cheekY)"
+          rx="8"
+          ry="4.4"
+          :fill="`url(#${gradientIds.blush})`"
+          :opacity="mood.blush"
+        />
 
-    <!-- 装饰：同时只显示一件，纯外观 -->
-    <g v-if="decoration === 'scarf'" class="pet-art__deco">
-      <path
-        :d="`M ${60 - hatBrim - 2} ${scarfY} Q 60 ${scarfY + 8} ${60 + hatBrim + 2} ${scarfY}`"
-        stroke="#ff8f5a"
-        stroke-width="7"
-        stroke-linecap="round"
-        fill="none"
-      />
-      <circle :cx="60 + hatBrim - 2" :cy="scarfY + 4" r="4" fill="#f2703a" />
-      <path
-        :d="`M ${60 + hatBrim - 2} ${scarfY + 6} l 6 12 l -9 -3 z`"
-        fill="#ff8f5a"
-      />
-    </g>
+        <g class="pet-art__eyes" :class="{ 'pet-art__eyes--open': mood.eye === 'open' }">
+          <template v-if="mood.eye === 'open'">
+            <ellipse
+              :cx="round(eyeLeftX)"
+              :cy="round(stage.eyeY)"
+              :rx="stage.eyeRx"
+              :ry="stage.eyeRy"
+              :fill="PET_COLORS.ink"
+            />
+            <ellipse
+              :cx="round(eyeRightX)"
+              :cy="round(stage.eyeY)"
+              :rx="stage.eyeRx"
+              :ry="stage.eyeRy"
+              :fill="PET_COLORS.ink"
+            />
+            <circle
+              :cx="round(eyeLeftX - stage.eyeRx * 0.34)"
+              :cy="round(stage.eyeY - stage.eyeRy * 0.42)"
+              :r="round(stage.eyeRx * 0.46)"
+              :fill="PET_COLORS.highlight"
+              opacity="0.95"
+            />
+            <circle
+              :cx="round(eyeRightX - stage.eyeRx * 0.34)"
+              :cy="round(stage.eyeY - stage.eyeRy * 0.42)"
+              :r="round(stage.eyeRx * 0.46)"
+              :fill="PET_COLORS.highlight"
+              opacity="0.95"
+            />
+            <circle
+              :cx="round(eyeLeftX + stage.eyeRx * 0.38)"
+              :cy="round(stage.eyeY + stage.eyeRy * 0.46)"
+              :r="round(stage.eyeRx * 0.17)"
+              :fill="PET_COLORS.highlight"
+              opacity="0.65"
+            />
+            <circle
+              :cx="round(eyeRightX + stage.eyeRx * 0.38)"
+              :cy="round(stage.eyeY + stage.eyeRy * 0.46)"
+              :r="round(stage.eyeRx * 0.17)"
+              :fill="PET_COLORS.highlight"
+              opacity="0.65"
+            />
+          </template>
 
-    <g v-else-if="decoration === 'straw-hat'">
-      <ellipse :cx="60" :cy="hatY" :rx="hatBrim + 4" :ry="5" fill="#e9bd6a" />
-      <path :d="`M ${60 - hatBrim} ${hatY} Q 60 ${hatY - 20} ${60 + hatBrim} ${hatY} Z`" fill="#f4cf86" />
-      <path :d="`M ${60 - hatBrim + 2} ${hatY - 3} Q 60 ${hatY + 2} ${60 + hatBrim - 2} ${hatY - 3}`" stroke="#d08a2f" stroke-width="3" fill="none" />
-    </g>
+          <template v-else-if="mood.eye === 'half'">
+            <ellipse
+              :cx="round(eyeLeftX)"
+              :cy="round(stage.eyeY + stage.eyeRy * 0.18)"
+              :rx="stage.eyeRx"
+              :ry="round(stage.eyeRy * 0.56)"
+              :fill="PET_COLORS.ink"
+            />
+            <ellipse
+              :cx="round(eyeRightX)"
+              :cy="round(stage.eyeY + stage.eyeRy * 0.18)"
+              :rx="stage.eyeRx"
+              :ry="round(stage.eyeRy * 0.56)"
+              :fill="PET_COLORS.ink"
+            />
+            <circle
+              :cx="round(eyeLeftX - stage.eyeRx * 0.28)"
+              :cy="round(stage.eyeY + stage.eyeRy * 0.14)"
+              :r="round(stage.eyeRx * 0.3)"
+              :fill="PET_COLORS.highlight"
+              opacity="0.55"
+            />
+            <circle
+              :cx="round(eyeRightX - stage.eyeRx * 0.28)"
+              :cy="round(stage.eyeY + stage.eyeRy * 0.14)"
+              :r="round(stage.eyeRx * 0.3)"
+              :fill="PET_COLORS.highlight"
+              opacity="0.55"
+            />
+          </template>
 
-    <g v-else-if="decoration === 'star-charm'">
-      <path :d="`M 60 ${scarfY + 4} L 60 ${charmY - 4}`" stroke="#d08a2f" stroke-width="1.6" />
-      <path
-        :d="`M 60 ${charmY - 5} l 2.2 4.6 5 .7 -3.6 3.5 .9 5 -4.5 -2.4 -4.5 2.4 .9 -5 -3.6 -3.5 5 -.7z`"
-        fill="#f2c14e"
-      />
+          <template v-else>
+            <path
+              :d="`M ${round(eyeLeftX - stage.eyeRx * 1.15)} ${round(stage.eyeY + 0.6)} Q ${round(eyeLeftX)} ${round(stage.eyeY - stage.eyeRy * 0.4)} ${round(eyeLeftX + stage.eyeRx * 1.15)} ${round(stage.eyeY + 0.6)}`"
+              fill="none"
+              :stroke="PET_COLORS.ink"
+              stroke-width="2.4"
+              stroke-linecap="round"
+            />
+            <path
+              :d="`M ${round(eyeRightX - stage.eyeRx * 1.15)} ${round(stage.eyeY + 0.6)} Q ${round(eyeRightX)} ${round(stage.eyeY - stage.eyeRy * 0.4)} ${round(eyeRightX + stage.eyeRx * 1.15)} ${round(stage.eyeY + 0.6)}`"
+              fill="none"
+              :stroke="PET_COLORS.ink"
+              stroke-width="2.4"
+              stroke-linecap="round"
+            />
+          </template>
+        </g>
+
+        <path
+          v-if="mood.mouth === 'smile'"
+          :d="`M ${round(PET_CENTER_X - PET_MOUTH_HALF_WIDTH)} ${round(stage.mouthY)} Q ${PET_CENTER_X} ${round(stage.mouthY + PET_MOUTH_HALF_WIDTH * 0.85)} ${round(PET_CENTER_X + PET_MOUTH_HALF_WIDTH)} ${round(stage.mouthY)}`"
+          fill="none"
+          :stroke="PET_COLORS.ink"
+          stroke-width="2.2"
+          stroke-linecap="round"
+        />
+        <path
+          v-else-if="mood.mouth === 'line'"
+          :d="`M ${round(PET_CENTER_X - PET_MOUTH_HALF_WIDTH)} ${round(stage.mouthY)} L ${round(PET_CENTER_X + PET_MOUTH_HALF_WIDTH)} ${round(stage.mouthY)}`"
+          fill="none"
+          :stroke="PET_COLORS.ink"
+          stroke-width="2.2"
+          stroke-linecap="round"
+        />
+        <path
+          v-else-if="mood.mouth === 'soft'"
+          :d="`M ${round(PET_CENTER_X - PET_MOUTH_HALF_WIDTH)} ${round(stage.mouthY)} Q ${PET_CENTER_X} ${round(stage.mouthY + 1)} ${round(PET_CENTER_X + PET_MOUTH_HALF_WIDTH)} ${round(stage.mouthY)}`"
+          fill="none"
+          :stroke="PET_COLORS.ink"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+        <path
+          v-else
+          :d="`M ${round(PET_CENTER_X - PET_MOUTH_HALF_WIDTH)} ${round(stage.mouthY + 1.4)} Q ${PET_CENTER_X} ${round(stage.mouthY - 1.6)} ${round(PET_CENTER_X + PET_MOUTH_HALF_WIDTH)} ${round(stage.mouthY + 1.4)}`"
+          fill="none"
+          :stroke="PET_COLORS.ink"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+      </g>
+
+      <!-- 装饰：同时只戴一件，纯外观 -->
+      <g v-if="props.decoration === 'scarf'" class="pet-art__deco">
+        <path
+          :d="`M ${round(PET_CENTER_X - anchors.scarfHalfWidth)} ${anchors.scarfY} Q ${PET_CENTER_X} ${anchors.scarfY + 8} ${round(PET_CENTER_X + anchors.scarfHalfWidth)} ${anchors.scarfY}`"
+          :stroke="PET_DECOR_COLORS.scarf"
+          stroke-width="7"
+          stroke-linecap="round"
+          fill="none"
+        />
+        <circle
+          :cx="round(PET_CENTER_X + anchors.scarfHalfWidth - 2)"
+          :cy="anchors.scarfY + 4"
+          r="4"
+          :fill="PET_DECOR_COLORS.scarfKnot"
+        />
+        <path
+          :d="`M ${round(PET_CENTER_X + anchors.scarfHalfWidth - 2)} ${anchors.scarfY + 6} l 6 12 l -9 -3 z`"
+          :fill="PET_DECOR_COLORS.scarf"
+        />
+      </g>
+
+      <g v-else-if="props.decoration === 'straw-hat'" class="pet-art__deco">
+        <ellipse
+          :cx="PET_CENTER_X"
+          :cy="anchors.hatY"
+          :rx="anchors.hatBrim + 4"
+          ry="5"
+          :fill="PET_DECOR_COLORS.strawHatBrim"
+        />
+        <path
+          :d="`M ${round(PET_CENTER_X - anchors.hatBrim)} ${anchors.hatY} Q ${PET_CENTER_X} ${anchors.hatY - 20} ${round(PET_CENTER_X + anchors.hatBrim)} ${anchors.hatY} Z`"
+          :fill="PET_DECOR_COLORS.strawHat"
+        />
+        <path
+          :d="`M ${round(PET_CENTER_X - anchors.hatBrim + 2)} ${anchors.hatY - 3} Q ${PET_CENTER_X} ${anchors.hatY + 2} ${round(PET_CENTER_X + anchors.hatBrim - 2)} ${anchors.hatY - 3}`"
+          :stroke="PET_DECOR_COLORS.strawHatBand"
+          stroke-width="3"
+          fill="none"
+        />
+      </g>
+
+      <g v-else-if="props.decoration === 'star-charm'" class="pet-art__deco">
+        <path
+          :d="`M ${PET_CENTER_X} ${anchors.scarfY + 4} L ${PET_CENTER_X} ${anchors.charmY - 4}`"
+          :stroke="PET_DECOR_COLORS.charmLine"
+          stroke-width="1.6"
+        />
+        <path
+          :d="`M ${PET_CENTER_X} ${anchors.charmY - 5} l 2.2 4.6 5 .7 -3.6 3.5 .9 5 -4.5 -2.4 -4.5 2.4 .9 -5 -3.6 -3.5 5 -.7z`"
+          :fill="PET_DECOR_COLORS.charm"
+        />
+      </g>
     </g>
   </svg>
 </template>
@@ -214,20 +477,8 @@ const eyesClosed = computed(() => props.mood === 'sad' || props.mood === 'down')
   transition: filter 0.3s ease;
 }
 
-.pet-art--mood-normal {
-  filter: saturate(0.92);
-}
-
-.pet-art--mood-down {
-  filter: saturate(0.6);
-}
-
-.pet-art--mood-sad {
-  filter: grayscale(0.7) saturate(0.4);
-}
-
-/* 眨眼只做 transform，避免触发布局 */
-.pet-art__eyes {
+/* 眨眼只做 transform，且只发生在睁眼状态，避免与半闭/闭眼语义冲突 */
+.pet-art__eyes--open {
   transform-box: fill-box;
   transform-origin: center;
   animation: pet-blink 4.8s ease-in-out infinite;
@@ -250,7 +501,7 @@ const eyesClosed = computed(() => props.mood === 'sad' || props.mood === 'down')
     transition: none;
   }
 
-  .pet-art__eyes {
+  .pet-art__eyes--open {
     animation: none;
   }
 }

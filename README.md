@@ -28,7 +28,8 @@
 
 ## 养成表现层（V1.2）
 
-- **四阶段形态**：`PetStageArt.vue` 用可整体替换的 SVG 占位区分蛋形幼崽、小猫、大猫、灵猫四种轮廓，仅随 `stageIndex` 变化，不参与任何数值或阶段判定；漏卡心情仍只影响表情与饱和度。
+- **四阶段形态（A 方向「麻薯团子」）**：同一只无定形糯米团长大——奶团（豆点耳 / 无尾）→ 糯米团（豆点耳长高 / 1 颗绒球尾）→ 长耳糯米（圆角猫耳 / 2 颗绒球尾）→ 灵猫糯米（大猫耳 / 3 颗绒球尾 + 柔光星屑）。几何、五官比例、心情姿态、装饰锚点全部集中在 `src/ui/theme/petLook.ts`，配色与情绪滤镜在 `src/ui/theme/tokens.ts`；`PetStageArt.vue` 只负责绘制，仅随 `stageIndex` 变化，不参与任何数值或阶段判定。
+- **心情差异**：happy 睁眼上扬、normal 睁眼平嘴、down 半闭眼耷耳、sad 上弯闭眼收尾；只降饱和与明度（sad `saturate(.38)`，不用 grayscale），不出现泪滴、伤口等惩罚性符号。
 - **图鉴**：养成页「查看图鉴」进入 `/codex`，展示 4 个阶段形态（未解锁置灰并标注条件）、3 个装饰（拥有/佩戴状态）、特别料理收集进度与里程碑。
 - **装饰佩戴**：`decorationEquip` 事件记录佩戴（`null` 为摘下），投影取最后一条，因此同时只戴一件；图鉴与商城都可佩戴/摘下，宠物形象实时显示围巾、草帽或星星挂饰。纯外观，不改天数、亲密度、积分与阶段。
 - **特别料理来源**：只在进化与里程碑时赠送，按「已达成 - 已发放」幂等补发——每解锁一个阶段赠 1 份，累计打卡 7 / 30 / 100 天各赠 1 份（配置在 `FEAST_GRANTS`）。
@@ -90,13 +91,15 @@
 | 项 | 值 |
 | -- | -- |
 | 文件名 | `ririwei-release.jks` |
-| 存放位置 | 仓库外（本机 `/workspace/keys/ririwei-release.jks`，换机请自行备份到密码管理器 / 私有网盘） |
+| 存放位置 | 仓库外两处：本机 `/workspace/keys/ririwei-release.jks`、团队共享盘持久目录 `…/agv2_c267af3cdd673bedf1489cb37635ea38f34f62b6/keys/ririwei-release.jks` |
 | 别名 alias | `ririwei` |
 | 密钥库口令 | 见交付说明（与 key 口令相同） |
-| 算法 | RSA 2048，SHA384withRSA，有效期 10000 天 |
-| 证书 SHA-256 | `54:D8:B9:FD:C7:9E:B6:A5:BF:E2:06:19:C9:4C:6C:8C:E6:1B:34:D4:18:55:A1:79:55:8B:5F:B8:4E:C0:3B:42` |
+| 算法 | RSA 2048，SHA384withRSA，有效期 36500 天（100 年） |
+| 证书 SHA-256 | `17:29:17:75:4A:D7:8B:0C:2A:BB:2B:11:91:BB:1D:03:63:72:5E:B5:A0:6B:56:EF:7C:45:95:73:A2:EF:7F:6C` |
 
-**这个文件丢了就再也签不出能覆盖升级的包**：Android 只认「同一包名 + 同一签名证书」的更新，证书丢了只能换包名重新上架，老用户数据无法通过覆盖安装延续。请把 `.jks` 和口令分别存两处。
+**这是 2026-12-16 重新生成的证书**（原证书 `54:D8:B9:FD…C0:3B:42` 的 keystore 已确认丢失）。签名证书变了，Android 会把新包当成另一个应用：**装过旧证书包的设备必须先卸载旧版，再安装新包**；卸载会清掉本机应用数据，安装前务必先在旧版里「导出备份」，装好新版后再导入。此后所有版本都用这套新证书，才能正常覆盖升级。
+
+**这个文件丢了就再也签不出能覆盖升级的包**：请把 `.jks` 与两个口令分别存两处（本机密码管理器 + 共享盘/私有网盘），不要只留在构建机上。
 
 ### 本地打 release 包
 
@@ -108,14 +111,16 @@ export ANDROID_KEYSTORE_FILE=/绝对路径/ririwei-release.jks
 export ANDROID_KEYSTORE_PASSWORD='...'
 export ANDROID_KEY_ALIAS=ririwei
 export ANDROID_KEY_PASSWORD='...'
-export VERSION_CODE=2 VERSION_NAME=0.1.1
+export VERSION_CODE=5 VERSION_NAME=0.2.3
 
 cd android && ./gradlew assembleRelease
 # 产物：android/app/build/outputs/apk/release/app-release.apk
 # 验签：$ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs <apk>
 ```
 
-- 签名与版本号全部通过环境变量注入，仓库里没有任何密码；`*.jks` / `*.keystore` / `keystore.properties` / `keys/` 已进 `.gitignore`。
+- 签名与版本号全部通过环境变量注入，仓库里没有任何密码；`*.jks` / `*.keystore` / `keystore.properties` / `keys/` 已进 `.gitignore`。也支持把 keystore 放在仓库外任意路径再用 `ANDROID_KEYSTORE_FILE` 指向它，密码只从环境变量读取。
+- `versionCode` 从证书更换后的首个正式包起不得低于 **5**（0.2.2 用的是 4）；CI 若继续用 `github.run_number`，需取 `max(run_number, 5)`，避免出现低于已发布值的包。
+- 证书更换的迁移前提：旧证书包与新包不能互相覆盖，用户需卸载一次并自行恢复备份，见上一节说明。
 - `android/app/build.gradle` 由 `scripts/android/app.build.gradle` 模板覆盖，R8 规则在 `scripts/android/proguard-rules.pro`：保留 Capacitor 反射入口（`@CapacitorPlugin`、`@PluginMethod`、`com.capacitorjs.**`）与 `MainActivity`，其余正常混淆压缩。
 - 缺签名变量时 `assembleRelease` 仍能产出 unsigned 包，不会让构建中断；CI 侧则直接跳过 release 步骤。
 
